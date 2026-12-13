@@ -7,7 +7,7 @@ umask 077
 image_ref=${1:-}
 if [[ $# -ne 1 || ! "$image_ref" =~ ^[^[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
     echo '用法：bash scripts/upgrade.sh <image@sha256:64位十六进制摘要>' >&2
-    echo '示例：bash scripts/upgrade.sh ghcr.io/kurumizafkiel12/rezeguardbot-go@sha256:...' >&2
+    echo '示例：bash scripts/upgrade.sh ghcr.io/kurumitokisaki12666/rezeguardbot-go@sha256:...' >&2
     exit 2
 fi
 

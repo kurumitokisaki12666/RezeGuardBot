@@ -1,6 +1,6 @@
 services:
   reze-guard-bot:
-    image: "${REZE_IMAGE:?Set REZE_IMAGE to a pinned digest ghcr.io/kurumizafkiel12/rezeguardbot-go@sha256:...}"
+    image: "${REZE_IMAGE:?Set REZE_IMAGE to a pinned digest ghcr.io/kurumitokisaki12666/rezeguardbot-go@sha256:...}"
     ports:
       - "${REZE_HTTP_BIND:-127.0.0.1}:38455:8080"
     volumes:

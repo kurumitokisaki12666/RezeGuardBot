@@ -23,9 +23,6 @@ on:
 permissions:
   contents: read
 
-env:
-  IMAGE_NAME: ghcr.io/kurumizafkiel12/rezeguardbot-go
-
 jobs:
   resolve:
     runs-on: ubuntu-latest
@@ -33,6 +30,7 @@ jobs:
       target_sha: ${{ steps.target.outputs.sha }}
       should_publish: ${{ steps.target.outputs.publish }}
       publish_tag: ${{ steps.target.outputs.tag }}
+      image_name: ${{ steps.target.outputs.image_name }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -88,10 +86,13 @@ jobs:
             publish_tag="$RELEASE_TAG"
           fi
 
+          owner_lc="$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')"
+          image_name="ghcr.io/${owner_lc}/rezeguardbot-go"
           echo "sha=$target_sha" >> "$GITHUB_OUTPUT"
           echo "publish=$should_publish" >> "$GITHUB_OUTPUT"
           echo "tag=$publish_tag" >> "$GITHUB_OUTPUT"
-          echo "Resolved target_sha=$target_sha should_publish=$should_publish publish_tag=$publish_tag"
+          echo "image_name=$image_name" >> "$GITHUB_OUTPUT"
+          echo "Resolved target_sha=$target_sha should_publish=$should_publish publish_tag=$publish_tag image_name=$image_name"
 
   verify:
     needs: resolve
@@ -134,6 +135,8 @@ jobs:
           echo "Container -version: $actual"
           test "$actual" = "${{ steps.meta.outputs.version }}"
       - name: Validate docker-compose config
+        env:
+          IMAGE_NAME: ${{ needs.resolve.outputs.image_name }}
         run: |
           MYSQL_ROOT_PASSWORD="$(openssl rand -hex 16)" \
           REZE_IMAGE="${IMAGE_NAME}@sha256:$(printf '0%.0s' {1..64})" \
@@ -161,6 +164,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: tags
         env:
+          IMAGE_NAME: ${{ needs.resolve.outputs.image_name }}
           TARGET_SHA: ${{ needs.resolve.outputs.target_sha }}
           PUBLISH_TAG: ${{ needs.resolve.outputs.publish_tag }}
         run: |
@@ -183,6 +187,7 @@ jobs:
             org.opencontainers.image.version=${{ needs.image.outputs.version }}
       - name: Verify pulled digest and version
         env:
+          IMAGE_NAME: ${{ needs.resolve.outputs.image_name }}
           DIGEST: ${{ steps.push.outputs.digest }}
           EXPECTED_VERSION: ${{ needs.image.outputs.version }}
         run: |
