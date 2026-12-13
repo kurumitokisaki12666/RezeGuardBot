@@ -483,13 +483,48 @@ func TestManualVerify24hLifecycleAndTimeoutKick(t *testing.T) {
 		t.Fatalf("expected expired state after kick, got %s", store.v.State)
 	}
 
-	// 4. Verify https://macos.telegram.org/#fast is NOT blocked as a spam link.
-	msg := &telego.Message{
-		Chat: telego.Chat{ID: groupID, Type: telego.ChatTypeSupergroup},
-		Text: "https://macos.telegram.org/#fast",
+	// 4. Verify https://macos.telegram.org/#fast and official Telegram feature/own-group links are NOT blocked.
+	safeLinkTexts := []string{
+		"https://macos.telegram.org/#fast",
+		"t.me/nft/FinePen-38535",
+		"https://t.me/nft/PlushPepe-100",
+		"https://t.me/addstickers/CuteReze",
+		"https://t.me/addemoji/CustomIcons",
+		"https://t.me/setlanguage/zhcncc",
+		"https://t.me/giftcode/AbCdEf123",
+		"https://t.me/c/1234567890/42",
+		"https://t.me/boost?c=1234567890",
 	}
-	blocked, err := svc.blockedLinks(context.Background(), msg, messageLinks(msg, msg.Text), "")
-	if err != nil || blocked {
-		t.Fatalf("official telegram.org link must not be blocked, blocked=%v err=%v", blocked, err)
+	for _, txt := range safeLinkTexts {
+		msg := &telego.Message{
+			Chat: telego.Chat{ID: groupID, Type: telego.ChatTypeSupergroup},
+			Text: txt,
+		}
+		blocked, err := svc.blockedLinks(context.Background(), msg, messageLinks(msg, msg.Text), "")
+		if err != nil || blocked {
+			t.Fatalf("safe Telegram link %q must not be blocked, blocked=%v err=%v", txt, blocked, err)
+		}
+	}
+	if ok, _ := detectAdvancedAd(&telego.Message{ExternalReply: &telego.ExternalReplyInfo{}, Text: "t.me/nft/FinePen-38535"}, "t.me/nft/FinePen-38535"); ok {
+		t.Fatal("collectible gift link in external reply without ad text must not be flagged as ad")
+	}
+
+	// 5. Verify external channels, other private groups, folder addlists, sponsored proxies, and ad-laced NFT links ARE still blocked.
+	blockedLinkTexts := []string{
+		"https://t.me/external_spam_channel/12",
+		"https://t.me/c/9876543210/42",
+		"https://t.me/addlist/SpamFolderSlug",
+		"https://t.me/proxy?server=1.2.3.4&port=443&secret=dd00",
+		"私聊我领返利 t.me/nft/FinePen-38535",
+	}
+	for _, txt := range blockedLinkTexts {
+		msg := &telego.Message{
+			Chat: telego.Chat{ID: groupID, Type: telego.ChatTypeSupergroup},
+			Text: txt,
+		}
+		blocked, err := svc.blockedLinks(context.Background(), msg, messageLinks(msg, msg.Text), "")
+		if err != nil || !blocked {
+			t.Fatalf("risky/external Telegram link %q must still be blocked, blocked=%v err=%v", txt, blocked, err)
+		}
 	}
 }

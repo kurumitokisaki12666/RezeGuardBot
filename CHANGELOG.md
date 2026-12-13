@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.9
+
+- **放行 Telegram 官方礼物典藏品（`t.me/nft/...`）、贴纸/表情包与本群消息引用链接**：
+  - 修复开启「🔗 风险/拉人链」拦截时，群友分享 Telegram 官方典藏礼物（如 `t.me/nft/FinePen-38535`）、会员兑换码（`t.me/giftcode/...`）、贴纸包（`t.me/addstickers/...`）、表情包（`t.me/addemoji/...`）、主题/背景（`t.me/addtheme/...`、`t.me/bg/...`）、语言包（`t.me/setlanguage/...`）以及引用本群内部消息/助力链接（`t.me/c/<本群ID>/...`、`t.me/boost/...`）被误删并记警告的问题；
+  - 外部群/频道拉人链（`t.me/+...`、`t.me/joinchat/...`）、文件夹批量加群链（`t.me/addlist/...`）、赞助代理链（`t.me/proxy...`）、其他群/频道/机器人链接（`t.me/<外部账号>`、`t.me/c/<其他群ID>/...`）以及夹带广告引流文案的链接继续严格拦截。
+
 ## 0.2.8
 
 - **补全群管理员 `/` 快捷指令菜单注册**：在启动自动注册的 `BotCommandScopeAllChatAdministrators` 菜单顶部（紧跟 `/setbot`）补入 `/reverify`（手动要求成员二次验证，期间禁言、24h 未过自动踢出），并同步补齐 `/warns`、`/tempban`、`/zombies`，群管理员输入 `/` 即可直接在弹窗列表中点选。

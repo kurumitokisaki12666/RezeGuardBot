@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -94,6 +95,41 @@ var riskySpamTLDs = []string{
 	".tk", ".ml", ".ga", ".cf", ".gq", ".buzz", ".click", ".icu", ".cyou", ".monster",
 }
 
+// Official Telegram built-in client sharing paths (collectible gifts/NFTs, gift codes,
+// sticker/emoji packs, themes, wallpapers, language packs) that are NOT external groups/channels.
+var safeTelegramFeaturePrefixes = []string{
+	"/nft/",
+	"/giftcode/",
+	"/addstickers/",
+	"/addemoji/",
+	"/addtheme/",
+	"/bg/",
+	"/setlanguage/",
+}
+
+func isSafeTelegramFeaturePath(path string) bool {
+	path = strings.ToLower(path)
+	for _, prefix := range safeTelegramFeaturePrefixes {
+		if strings.HasPrefix(path, prefix) && len(strings.Trim(path[len(prefix):], "/")) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func isSafeTelegramFeatureURL(raw string) bool {
+	u := contentURL(raw)
+	if u == nil {
+		return false
+	}
+	switch strings.TrimSuffix(strings.ToLower(u.Hostname()), ".") {
+	case "t.me", "www.t.me", "telegram.me", "www.telegram.me", "telegram.dog", "www.telegram.dog":
+		return isSafeTelegramFeaturePath(u.Path)
+	default:
+		return false
+	}
+}
+
 func isRiskyLinkHost(host string) bool {
 	if net.ParseIP(host) != nil {
 		return true
@@ -159,8 +195,19 @@ func (s *Service) blockedLinks(ctx context.Context, msg *telego.Message, links [
 				}
 				continue
 			}
-			name := strings.ToLower(msg.Chat.Username)
-			if name != "" && (path == "/"+name || strings.HasPrefix(path, "/"+name+"/")) {
+			if msg != nil {
+				name := strings.ToLower(msg.Chat.Username)
+				if name != "" && (path == "/"+name || strings.HasPrefix(path, "/"+name+"/") || path == "/boost/"+name) {
+					continue
+				}
+				if msg.Chat.ID < -1000000000000 {
+					internalID := strconv.FormatInt(-msg.Chat.ID-1000000000000, 10)
+					if path == "/c/"+internalID || strings.HasPrefix(path, "/c/"+internalID+"/") || (path == "/boost" && u.Query().Get("c") == internalID) {
+						continue
+					}
+				}
+			}
+			if isSafeTelegramFeaturePath(path) && !hasAdIntent {
 				continue
 			}
 			return true, nil

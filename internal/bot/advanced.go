@@ -31,9 +31,16 @@ func detectAdvancedAd(msg *telego.Message, body string) (bool, string) {
 			customEmojiCount++
 		}
 	}
-	hasLinks := len(messageLinks(msg, body)) > 0
+	links := messageLinks(msg, body)
+	hasNonFeatureLink := false
+	for _, l := range links {
+		if !isSafeTelegramFeatureURL(l) {
+			hasNonFeatureLink = true
+			break
+		}
+	}
 	matchedTextAd, textAdReason := detectTextAd(body)
-	hasAdSignal := hasLinks || matchedTextAd
+	hasAdSignal := hasNonFeatureLink || matchedTextAd
 	if msg.ViaBot != nil && hasAdSignal {
 		return true, "第三方内联 Bot 广告"
 	}
