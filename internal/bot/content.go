@@ -130,6 +130,31 @@ func isSafeTelegramFeatureURL(raw string) bool {
 	}
 }
 
+// High-risk Telegram poaching/ad paths that remain blocked even without accompanying text:
+// private invite hashes (/+, /joinchat/), mass-join folder bombs (/addlist/), and sponsored proxies (/proxy, /socks).
+func isRiskyTelegramPath(path string) bool {
+	path = strings.ToLower(path)
+	return strings.HasPrefix(path, "/+") ||
+		strings.HasPrefix(path, "/joinchat/") ||
+		path == "/addlist" || strings.HasPrefix(path, "/addlist/") ||
+		path == "/proxy" || strings.HasPrefix(path, "/proxy/") ||
+		path == "/socks" || strings.HasPrefix(path, "/socks/")
+}
+
+func isRiskyOrInviteURL(raw string) bool {
+	u := contentURL(raw)
+	if u == nil {
+		return true
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	switch host {
+	case "t.me", "www.t.me", "telegram.me", "www.telegram.me", "telegram.dog", "www.telegram.dog":
+		return isRiskyTelegramPath(u.Path)
+	default:
+		return isRiskyLinkHost(host)
+	}
+}
+
 func isRiskyLinkHost(host string) bool {
 	if net.ParseIP(host) != nil {
 		return true
@@ -180,7 +205,7 @@ func (s *Service) blockedLinks(ctx context.Context, msg *telego.Message, links [
 		case "t.me", "www.t.me", "telegram.me", "www.telegram.me", "telegram.dog", "www.telegram.dog":
 			path := strings.ToLower(u.Path)
 			if strings.HasPrefix(path, "/+") || strings.HasPrefix(path, "/joinchat/") {
-				if !checked {
+				if !checked && msg != nil {
 					c, err := s.API.GetChat(ctx, &telego.GetChatParams{ChatID: chat(msg.Chat.ID)})
 					if err != nil {
 						return false, err
@@ -195,6 +220,9 @@ func (s *Service) blockedLinks(ctx context.Context, msg *telego.Message, links [
 				}
 				continue
 			}
+			if isRiskyTelegramPath(path) {
+				return true, nil
+			}
 			if msg != nil {
 				name := strings.ToLower(msg.Chat.Username)
 				if name != "" && (path == "/"+name || strings.HasPrefix(path, "/"+name+"/") || path == "/boost/"+name) {
@@ -207,10 +235,10 @@ func (s *Service) blockedLinks(ctx context.Context, msg *telego.Message, links [
 					}
 				}
 			}
-			if isSafeTelegramFeaturePath(path) && !hasAdIntent {
-				continue
+			if hasAdIntent {
+				return true, nil
 			}
-			return true, nil
+			continue
 		}
 		if isRiskyLinkHost(host) || hasAdIntent {
 			return true, nil

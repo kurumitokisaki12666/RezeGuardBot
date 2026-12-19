@@ -33,21 +33,25 @@ func detectAdvancedAd(msg *telego.Message, body string) (bool, string) {
 	}
 	links := messageLinks(msg, body)
 	hasNonFeatureLink := false
+	hasRiskyLink := false
 	for _, l := range links {
 		if !isSafeTelegramFeatureURL(l) {
 			hasNonFeatureLink = true
-			break
+		}
+		if isRiskyOrInviteURL(l) {
+			hasRiskyLink = true
 		}
 	}
 	matchedTextAd, textAdReason := detectTextAd(body)
 	hasAdSignal := hasNonFeatureLink || matchedTextAd
-	if msg.ViaBot != nil && hasAdSignal {
+	hasStrictViaSignal := hasRiskyLink || matchedTextAd
+	if msg.ViaBot != nil && hasStrictViaSignal {
 		return true, "第三方内联 Bot 广告"
 	}
 	if msg.Story != nil && hasAdSignal {
 		return true, "Story 转发广告"
 	}
-	if msg.ExternalReply != nil && hasAdSignal {
+	if msg.ExternalReply != nil && hasStrictViaSignal {
 		return true, "外部跨群引用广告"
 	}
 	if customEmojiCount >= 12 || (customEmojiCount >= 8 && hasAdSignal) {

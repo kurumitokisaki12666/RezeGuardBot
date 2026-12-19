@@ -143,6 +143,15 @@ func TestPrivateJumpDeliversComputeChallengeInDMForTargetUserOnly(t *testing.T) 
 					"chat":       map[string]any{"id": m.ChatID, "type": "supergroup"},
 				},
 			})
+		case strings.HasSuffix(r.URL.Path, "/getChat"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true,
+				"result": map[string]any{
+					"id":          groupID,
+					"type":        "supergroup",
+					"invite_link": "https://t.me/+OwnGroupOfficialInvite",
+				},
+			})
 		default:
 			_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
 		}
@@ -288,6 +297,15 @@ func TestPrivateJumpOrdinaryTimeoutAppliesPermanentMuteAndCleansMessages(t *test
 			deleted = append(deleted, d)
 			mu.Unlock()
 			_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
+		case strings.HasSuffix(r.URL.Path, "/getChat"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true,
+				"result": map[string]any{
+					"id":          groupID,
+					"type":        "supergroup",
+					"invite_link": "https://t.me/+OwnGroupOfficialInvite",
+				},
+			})
 		default:
 			_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
 		}
@@ -427,6 +445,15 @@ func TestManualVerify24hLifecycleAndTimeoutKick(t *testing.T) {
 					"chat":       map[string]any{"id": m.ChatID, "type": "supergroup"},
 				},
 			})
+		case strings.HasSuffix(r.URL.Path, "/getChat"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"ok": true,
+				"result": map[string]any{
+					"id":          groupID,
+					"type":        "supergroup",
+					"invite_link": "https://t.me/+OwnGroupOfficialInvite",
+				},
+			})
 		default:
 			_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
 		}
@@ -483,9 +510,13 @@ func TestManualVerify24hLifecycleAndTimeoutKick(t *testing.T) {
 		t.Fatalf("expected expired state after kick, got %s", store.v.State)
 	}
 
-	// 4. Verify https://macos.telegram.org/#fast and official Telegram feature/own-group links are NOT blocked.
+	// 4. Verify normal bots/channels/users (e.g. t.me/kurumi00bot), NFT gifts, stickers, and own-group invites are NOT blocked.
 	safeLinkTexts := []string{
 		"https://macos.telegram.org/#fast",
+		"https://t.me/kurumi00bot",
+		"推荐这个好用的机器人 https://t.me/kurumi00bot",
+		"https://t.me/durov/342",
+		"https://t.me/+OwnGroupOfficialInvite",
 		"t.me/nft/FinePen-38535",
 		"https://t.me/nft/PlushPepe-100",
 		"https://t.me/addstickers/CuteReze",
@@ -505,17 +536,21 @@ func TestManualVerify24hLifecycleAndTimeoutKick(t *testing.T) {
 			t.Fatalf("safe Telegram link %q must not be blocked, blocked=%v err=%v", txt, blocked, err)
 		}
 	}
-	if ok, _ := detectAdvancedAd(&telego.Message{ExternalReply: &telego.ExternalReplyInfo{}, Text: "t.me/nft/FinePen-38535"}, "t.me/nft/FinePen-38535"); ok {
-		t.Fatal("collectible gift link in external reply without ad text must not be flagged as ad")
+	if ok, _ := detectAdvancedAd(&telego.Message{ExternalReply: &telego.ExternalReplyInfo{}, Text: "https://t.me/kurumi00bot"}, "https://t.me/kurumi00bot"); ok {
+		t.Fatal("harmless bot link in external reply without ad text must not be flagged as ad")
+	}
+	if ok, _ := detectAdvancedAd(&telego.Message{ViaBot: &telego.User{ID: 9}, Text: "https://t.me/kurumi00bot"}, "https://t.me/kurumi00bot"); ok {
+		t.Fatal("harmless bot link via inline bot without ad text must not be flagged as ad")
 	}
 
-	// 5. Verify external channels, other private groups, folder addlists, sponsored proxies, and ad-laced NFT links ARE still blocked.
+	// 5. Verify external private invite hashes, folder addlists, sponsored proxies, and ad-laced t.me links ARE still blocked.
 	blockedLinkTexts := []string{
-		"https://t.me/external_spam_channel/12",
-		"https://t.me/c/9876543210/42",
+		"https://t.me/+ExternalPoachingInvite99",
+		"https://t.me/joinchat/ExternalPoachingInvite99",
 		"https://t.me/addlist/SpamFolderSlug",
 		"https://t.me/proxy?server=1.2.3.4&port=443&secret=dd00",
-		"私聊我领返利 t.me/nft/FinePen-38535",
+		"进群领福利 https://t.me/external_spam_channel/12",
+		"私聊我领返利 https://t.me/spam_bot",
 	}
 	for _, txt := range blockedLinkTexts {
 		msg := &telego.Message{
