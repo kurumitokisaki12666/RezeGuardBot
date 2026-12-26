@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kurumiZafkiel12/RezeGuardBot/internal/blacklist"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/config"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/storage"
 	"github.com/mymmrac/telego"
@@ -22,6 +23,7 @@ const ordinaryWindow = 90 * time.Second
 
 type Service struct {
 	CAS         CAS
+	Blacklist   *blacklist.Fusion
 	API         *telego.Bot
 	Store       storage.Repository
 	Sessions    storage.Sessions
@@ -124,6 +126,25 @@ func (s *Service) join(ctx context.Context, group, joined int64, user telego.Use
 	if trusted, err := s.Store.Trusted(ctx, group, user.ID); err != nil || trusted {
 		return err
 	}
+	blResp := s.screenBlacklist(ctx, group, user.ID, false)
+	if blResp.Decision == blacklist.DecisionBlock {
+		reason := blResp.Reason
+		if reason == "" {
+			reason = "多源黑名单高置信命中"
+		}
+		if dry, _ := s.Store.DryRun(ctx, group); dry {
+			_ = s.Store.AuditAction(ctx, group, user.ID, "GO_BLACKLIST_DRYRUN", reason)
+		} else {
+			c := storage.Case{
+				Group: group, User: user.ID, Created: time.Now().Unix(), Until: 0,
+				Source: fmt.Sprintf("bl:%d:%d", user.ID, joined), Kind: "ban", Name: user.FirstName,
+				Reason: "黑名单拦截：" + reason,
+			}
+			_ = s.applySanction(ctx, c)
+			return nil
+		}
+	}
+	strictCaptcha := blResp.Decision == blacklist.DecisionStrictCaptcha
 	_, legacyPrompt, err := s.Sessions.LegacyCaptcha(ctx, group, user.ID)
 	if err != nil || legacyPrompt != 0 {
 		return err
@@ -154,7 +175,10 @@ func (s *Service) join(ctx context.Context, group, joined int64, user telego.Use
 		return err
 	}
 	chosenMode := policy.Mode
-	if chosenMode == "hybrid" {
+	if strictCaptcha {
+		// Phase 1 routes medium-confidence blacklist hits to existing highDefense captcha.
+		chosenMode = "highDefense"
+	} else if chosenMode == "hybrid" {
 		pool := parseHybridModes(guard.HybridModes)
 		chosenMode = pickHybridMode(pool)
 		if chosenMode == "joinChannel" {
@@ -889,6 +913,9 @@ func (s *Service) decide(ctx context.Context, q *telego.CallbackQuery, id int64,
 		})
 	}
 	if allow {
+		if isBlacklistSanctionSource(c.Source) {
+			s.exemptFromBlacklist(final, c.Group, c.User, actor, "黑名单申诉通过自动豁免")
+		}
 		s.updatePenaltyCards(final, id, fmt.Sprintf("✅ %s 的申诉已通过，处罚已解除。", c.Name))
 	} else {
 		s.updatePenaltyCards(final, id, fmt.Sprintf("%s\n\n❌ 申诉已被管理员拒绝。", penaltyNotice(c)))

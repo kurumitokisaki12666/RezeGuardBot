@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.3.1
+
+### Added
+- 新增多源黑名单融合模块 `internal/blacklist`（`provider.go`、`cas.go`、`lols.go`、`gky.go`、`fusion.go`）：
+  - **CAS 鉴权与熔断**：按 `cas.chat/api` 官方规范使用 `Authorization: Bearer <key>` 请求头；单次超时 `1.5s`，连续失败 `5` 次触发 `60s` 熔断并立即返回 `UNKNOWN`（Fail-Open）。
+  - **LOLS 本地快照（免密钥）**：后台异步拉取并持久化 `banlist.json`（全量）、`banlist-1h.json`（每小时增量）、`scammers.json`（骗子库），采用排序 `[]int64` 二分查找（避免全量 ID 灌入 Redis 耗费内存）；失败保留上一份有效快照不清空；支持 `.txt` 回退解析。
+  - **GKY 可选源**：默认关闭，内置 `≤3 req/s` 限流器与 Fail-Open 兜底。
+  - **分档决策与白名单优先级**：白名单/申诉豁免（优先级 0）压倒所有黑名单；本地 `globalban`、CAS 确诊、LOLS `scammers` 或 ≥2 源命中判高置信直接拦截；单源 LOLS `banlist` 或 GKY 命中判中置信（面板可选 `strict_captcha` 严苛验证 / `log_only` 仅记审计）。
+  - **Redis 缓存**：按源缓存阳性 `12h`、阴性 `15m`，错误/UNKNOWN 不缓存；申诉通过或一键撤销时自动写入 `blacklist_whitelist` 并清除阳性缓存。
+- 新增环境变量：`REZE_LOLS_ENABLED`（默认 `true`）、`REZE_LOLS_DATA_DIR`、`REZE_GKY_ENABLED`（默认 `false`）、`REZE_GKY_URL`。
+- 私聊群管面板新增「🧾 黑名单融合」设置页，支持单群独立开关 CAS / LOLS / GKY 与中置信处理动作。
+
+### Changed
+- 普通入群流程 `Service.join` 与门外入群审批 `Service.advanceEntry` 统一接入多源黑名单预检，总超时预算 `2.0s`。
+- Phase 1 期间中置信命中暂路由至现有 `highDefense` 严苛验证（Phase 2 上线后自动切换为严苛动态九宫格）。
+
+### Removed
+- 移除旧版 `advanceEntry` 在 CAS 报错时持续停留在 `screen` 状态每 15s 重试并在 240s 后拒审真人的阻塞逻辑。
+
+### Migration
+- 幂等新增表：`group_blacklist_policy`（缺失记录时自动继承旧 `groupinfo.casCheckFlag`）、`blacklist_whitelist`。无破坏性变更。
+
+### Fixed
+- 修复未配置 `REZE_CAS_API_KEY` 或 CAS 返回 `401/429/5xx`/超时时误将真人卡死并拒绝入群的线上可用性缺陷。
+
 ## 0.3.0
 
 - **放宽普通 `t.me/<机器人/频道/用户>` 链接分享，消除正常推荐 Bot / 帖子误删（与 `@username` 尺度对齐）**：

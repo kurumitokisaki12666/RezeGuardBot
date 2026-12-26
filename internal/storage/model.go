@@ -147,6 +147,10 @@ type Repository interface {
 	PendingReports(context.Context, int64, int) ([]Report, error)
 	UserCases(context.Context, int64, int) ([]Case, error)
 	RegisterNoticeCard(context.Context, int64, int64, string, int) error
+	BlacklistPolicy(context.Context, int64) (BlacklistPolicy, error)
+	SetBlacklistPolicy(context.Context, int64, BlacklistPolicy) error
+	IsBlacklistedWhitelisted(context.Context, int64, int64) (bool, error)
+	AddBlacklistWhitelist(context.Context, BlacklistWhitelistEntry) error
 }
 
 type Sessions interface {

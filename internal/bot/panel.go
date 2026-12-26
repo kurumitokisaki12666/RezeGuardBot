@@ -858,6 +858,29 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 		})
 		return strings.Join(lines, "\n"), &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
 
+	case "blacklist":
+		bp, err := s.Store.BlacklistPolicy(ctx, gid)
+		if err != nil {
+			return "", nil, err
+		}
+		medLabel := "严格验证"
+		if bp.MediumAction == "log_only" {
+			medLabel = "仅记审计"
+		}
+		text := fmt.Sprintf("<b>🧾 多源黑名单融合 · %s</b>\n\n"+
+			"• 白名单/申诉豁免：优先级最高（跳过所有外部源）\n"+
+			"• <b>CAS</b>（需配 <code>REZE_CAS_API_KEY</code>，Fail-Open 熔断）：<b>%s</b>\n"+
+			"• <b>LOLS 本地快照</b>（scammers 直接拦截，banlist 中置信）：<b>%s</b>\n"+
+			"• <b>GKY 辅助查询</b>（限速 ≤3 req/s，Fail-Open）：<b>%s</b>\n"+
+			"• 中置信单源命中动作：<b>%s</b>",
+			title, onOffText(bp.CASEnabled), onOffText(bp.LOLSEnabled), onOffText(bp.GKYEnabled), medLabel)
+		rows := [][]telego.InlineKeyboardButton{
+			{btn("CAS："+onOffBadge(bp.CASEnabled), "set:bl:cas"), btn("LOLS："+onOffBadge(bp.LOLSEnabled), "set:bl:lols")},
+			{btn("GKY："+onOffBadge(bp.GKYEnabled), "set:bl:gky"), btn("中置信："+medLabel, "set:bl:medium")},
+			{btn("⬅️ 返回群总览", "home")},
+		}
+		return text, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
+
 	case "selfcheck":
 		report, err := s.selfCheckReport(ctx, gid)
 		if err != nil {
@@ -1059,9 +1082,10 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 		rows := [][]telego.InlineKeyboardButton{
 			{btn(todoBtn, "todo"), btn("🩺 权限自检", "selfcheck")},
 			{btn("🔐 入群验证", "verify"), btn("🔒 防广告与内容锁", "guard")},
-			{btn("🛡️ 反垃圾治理", "spam"), btn("💬 欢迎语/群规/日志", "content")},
-			{btn("🔄 刷新状态", "home"), {Text: "⬅️ 切换群组", CallbackData: "pm:groups:0"}},
-			{{Text: "🏠 返回主页", CallbackData: "pm:home"}, {Text: "🗑️ 关闭面板", CallbackData: "pm:close"}},
+			{btn("🛡️ 反垃圾治理", "spam"), btn("🧾 黑名单融合", "blacklist")},
+			{btn("💬 欢迎语/群规/日志", "content"), btn("🔄 刷新状态", "home")},
+			{{Text: "⬅️ 切换群组", CallbackData: "pm:groups:0"}, {Text: "🏠 返回主页", CallbackData: "pm:home"}},
+			{{Text: "🗑️ 关闭面板", CallbackData: "pm:close"}},
 		}
 		return text, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
 	}
@@ -1121,6 +1145,36 @@ func (s *Service) applyPanelAction(ctx context.Context, gid, actor int64, member
 		}
 		_ = s.Store.AuditAction(ctx, gid, actor, "GO_SETTINGS", "panel hybrid="+guard.HybridModes)
 		return "hybrid", "", nil
+
+	case "bl":
+		if !permitted(member, "/verification") {
+			return "blacklist", "需要本群「限制成员」管理员权限。", nil
+		}
+		bp, err := s.Store.BlacklistPolicy(ctx, gid)
+		if err != nil {
+			return "blacklist", "", err
+		}
+		switch val {
+		case "cas":
+			bp.CASEnabled = !bp.CASEnabled
+		case "lols":
+			bp.LOLSEnabled = !bp.LOLSEnabled
+		case "gky":
+			bp.GKYEnabled = !bp.GKYEnabled
+		case "medium":
+			if bp.MediumAction == "log_only" {
+				bp.MediumAction = "strict_captcha"
+			} else {
+				bp.MediumAction = "log_only"
+			}
+		default:
+			return "blacklist", "", nil
+		}
+		if err := s.Store.SetBlacklistPolicy(ctx, gid, bp); err != nil {
+			return "blacklist", "", err
+		}
+		_ = s.Store.AuditAction(ctx, gid, actor, "GO_SETTINGS", "panel blacklist "+val)
+		return "blacklist", "", nil
 
 	case "guard":
 		guard, err := s.Store.AdvancedGuard(ctx, gid)

@@ -102,3 +102,32 @@ func (r Redis) LegacyCaptcha(ctx context.Context, group, user int64) (int, int, 
 	m, err := parse(message)
 	return a, m, err
 }
+
+func (r Redis) Get(ctx context.Context, key string) (string, bool, error) {
+	if r.Client == nil {
+		return "", false, nil
+	}
+	val, err := r.Client.Get(ctx, key).Result()
+	if errors.Is(err, redis.Nil) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return val, true, nil
+}
+
+func (r Redis) Set(ctx context.Context, key, value string, ttl time.Duration) error {
+	if r.Client == nil {
+		return nil
+	}
+	return r.Client.Set(ctx, key, value, ttl).Err()
+}
+
+func (r Redis) Del(ctx context.Context, keys ...string) error {
+	if r.Client == nil || len(keys) == 0 {
+		return nil
+	}
+	return r.Client.Del(ctx, keys...).Err()
+}
+

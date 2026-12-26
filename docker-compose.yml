@@ -5,8 +5,9 @@ services:
       - "${REZE_HTTP_BIND:-127.0.0.1}:38455:8080"
     volumes:
       - "${REZE_CONF_DIR:-/home/rezeguardbotconf}/config.json:/app/config.json:ro"
+      - reze-data:/app/data
     restart: unless-stopped
-    mem_limit: 384m
+    mem_limit: 512m
     depends_on:
       mysql:
         condition: service_healthy
@@ -15,6 +16,10 @@ services:
     environment:
       REZE_WEBHOOK_SECRET:
       REZE_CAS_API_KEY:
+      REZE_LOLS_ENABLED:
+      REZE_LOLS_DATA_DIR:
+      REZE_GKY_ENABLED:
+      REZE_GKY_URL:
       REZE_MYSQL_DSN:
       REZE_REDIS_URL:
       SPRING_DATASOURCE_URL: "${SPRING_DATASOURCE_URL:-jdbc:mysql://mysql:3306/bot}"
@@ -48,3 +53,4 @@ services:
 volumes:
   mysql-data:
   redis-data:
+  reze-data:

@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/kurumiZafkiel12/RezeGuardBot/internal/blacklist"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/bot"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/config"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/storage"
@@ -123,7 +124,7 @@ func run(ctx context.Context, log *slog.Logger, path, addr string, check bool) e
 		return errors.New("Telegram getMe failed")
 	}
 	cas := bot.CAS{Key: os.Getenv("REZE_CAS_API_KEY"), Client: &http.Client{
-		Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		Timeout: 1500 * time.Millisecond, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
 	if cas.Key != "" {
 		cas.URL = "https://api.cas.chat/check"
@@ -135,7 +136,31 @@ func run(ctx context.Context, log *slog.Logger, path, addr string, check bool) e
 		}
 		cas.URL, cas.Key = local, ""
 	}
-	svc := &bot.Service{API: api, Store: repo, Sessions: storage.Redis{Client: cache}, CAS: cas,
+	redisStore := storage.Redis{Client: cache}
+	casProv := blacklist.NewCASProvider(cas.Key, cas.URL, cas.Client)
+	lolsDir := os.Getenv("REZE_LOLS_DATA_DIR")
+	if lolsDir == "" {
+		lolsDir = "/tmp/rezeguardbot-lols"
+	}
+	lolsProv := blacklist.NewLOLSProvider(lolsDir, nil, log)
+	if os.Getenv("REZE_LOLS_ENABLED") != "false" {
+		if err := lolsProv.LoadFromDisk(); err != nil {
+			log.Warn("lols disk snapshot load failed, starting empty until async refresh")
+		}
+		lolsProv.Start(ctx)
+	}
+	var gkyProv blacklist.Provider
+	if gkyURL := os.Getenv("REZE_GKY_URL"); gkyURL != "" && os.Getenv("REZE_GKY_ENABLED") == "true" {
+		gkyProv = blacklist.NewGKYProvider(gkyURL, nil)
+	}
+	fusion := &blacklist.Fusion{
+		CAS:          casProv,
+		LOLS:         lolsProv,
+		GKY:          gkyProv,
+		Cache:        redisStore,
+		TotalTimeout: blacklist.DefaultTotalTimeout,
+	}
+	svc := &bot.Service{API: api, Store: repo, Sessions: redisStore, CAS: cas, Blacklist: fusion,
 		Config: cfg, Log: log, Username: self.Username, SelfID: self.ID}
 	svc.RegisterCommands(startup)
 	if cfg.Bot.Mode == "webhook" {

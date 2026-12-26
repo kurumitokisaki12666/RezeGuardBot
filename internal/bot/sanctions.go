@@ -251,6 +251,9 @@ func (s *Service) releaseCase(ctx context.Context, c storage.Case, state, reason
 	}
 	switch state {
 	case "revoked":
+		if isBlacklistSanctionSource(c.Source) {
+			s.exemptFromBlacklist(final, c.Group, c.User, 0, "管理员一键撤销黑名单处罚自动豁免")
+		}
 		s.updatePenaltyCards(final, c.ID, fmt.Sprintf("✅ %s 的处罚已被管理员撤销。", c.Name))
 	case "expired":
 		s.updatePenaltyCards(final, c.ID, fmt.Sprintf("⏱ %s 的临时处罚已到期解除。", c.Name))

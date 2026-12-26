@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kurumiZafkiel12/RezeGuardBot/internal/blacklist"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/storage"
 	"github.com/mymmrac/telego"
 	"github.com/mymmrac/telego/telegoapi"
@@ -175,14 +176,17 @@ func (s *Service) advanceEntry(ctx context.Context, e storage.Entry, now int64) 
 	if err != nil {
 		return s.Store.SetEntry(ctx, e, "screen", now+10, 0)
 	}
-	if blocked || nicknameBlocked(raw, e.First, e.Last) {
+	if nicknameBlocked(raw, e.First, e.Last) {
 		return s.Store.SetEntry(ctx, e, "denied", now, 0)
 	}
-	banned, err := s.CAS.check(ctx, e.User)
-	if err != nil {
-		return s.Store.SetEntry(ctx, e, "screen", min(now+15, e.Expires), 0)
-	}
-	if banned {
+	blResp := s.screenBlacklist(ctx, e.Group, e.User, blocked)
+	if blResp.Decision == blacklist.DecisionBlock {
+		reason := blResp.Reason
+		if reason == "" {
+			reason = "多源黑名单高置信命中"
+		}
+		_ = s.Store.AuditAction(ctx, e.Group, e.User, "GO_ENTRY_BLACKLIST_DENY", reason)
+		_ = s.sendText(ctx, e.DM, fmt.Sprintf("抱歉，你的入群申请被黑名单策略拦截（%s）。如有误判请联系群管理员人工审批。", reason))
 		return s.Store.SetEntry(ctx, e, "denied", now, 0)
 	}
 	values := []int{e.A + e.B - 2, e.A + e.B, e.A + e.B + 3}
