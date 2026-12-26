@@ -6,72 +6,70 @@ import (
 	"image"
 	"image/color"
 	"image/gif"
+	"math"
 	"math/big"
+	"strings"
 )
 
-// Alphabet excludes ambiguous glyphs (0/O, 1/I/L).
-const Alphabet = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+// Unified 6-character alphabet: unambiguous digits, letters, and symbols.
+const (
+	Digits   = "2346789"
+	Letters  = "AEFHKMPRTY"
+	Symbols  = "#?*@"
+	Alphabet = Digits + Letters + Symbols
+)
 
 const (
-	CodeLength = 6
-	gifWidth   = 240
-	gifHeight  = 90
-	gifFrames  = 6
+	CodeLength   = 6
+	gifWidth     = 268 // 6*38 + 40
+	gifHeight    = 104
+	gifFrames    = 16
+	gifDelayCS   = 12 // 120ms per frame
+	slotStepX    = 38
+	slotOriginX  = 39
+	slotOriginY  = 52
+	occlHalfW    = 13 // 27px wide block on 38px pitch => >= 9px gap with +-1px jitter
+	occlHalfH    = 18
+	minOcclGapPx = 4
 )
 
-// 5x7 crisp bitmap glyphs for unambiguous uppercase alphanumeric characters.
-var font5x7 = map[byte][7]string{
-	'2': {"01110", "10001", "00001", "00110", "01000", "10000", "11111"},
-	'3': {"11110", "00001", "00001", "01110", "00001", "00001", "11110"},
-	'4': {"00010", "00110", "01010", "10010", "11111", "00010", "00010"},
-	'5': {"11111", "10000", "11110", "00001", "00001", "10001", "01110"},
-	'6': {"01110", "10000", "11110", "10001", "10001", "10001", "01110"},
-	'7': {"11111", "00001", "00010", "00100", "01000", "01000", "01000"},
-	'8': {"01110", "10001", "10001", "01110", "10001", "10001", "01110"},
-	'9': {"01110", "10001", "10001", "01111", "00001", "00010", "01100"},
-	'A': {"01110", "10001", "10001", "11111", "10001", "10001", "10001"},
-	'B': {"11110", "10001", "10001", "11110", "10001", "10001", "11110"},
-	'C': {"01110", "10001", "10000", "10000", "10000", "10001", "01110"},
-	'D': {"11100", "10010", "10001", "10001", "10001", "10010", "11100"},
-	'E': {"11111", "10000", "10000", "11110", "10000", "10000", "11111"},
-	'F': {"11111", "10000", "10000", "11110", "10000", "10000", "10000"},
-	'G': {"01110", "10001", "10000", "10111", "10001", "10001", "01110"},
-	'H': {"10001", "10001", "10001", "11111", "10001", "10001", "10001"},
-	'J': {"00111", "00010", "00010", "00010", "10010", "10010", "01100"},
-	'K': {"10001", "10010", "10100", "11000", "10100", "10010", "10001"},
-	'M': {"10001", "11011", "10101", "10101", "10001", "10001", "10001"},
-	'N': {"10001", "11001", "10101", "10011", "10001", "10001", "10001"},
-	'P': {"11110", "10001", "10001", "11110", "10000", "10000", "10000"},
-	'Q': {"01110", "10001", "10001", "10001", "10101", "10010", "01101"},
-	'R': {"11110", "10001", "10001", "11110", "10100", "10010", "10001"},
-	'S': {"01111", "10000", "10000", "01110", "00001", "00001", "11110"},
-	'T': {"11111", "00100", "00100", "00100", "00100", "00100", "00100"},
-	'U': {"10001", "10001", "10001", "10001", "10001", "10001", "01110"},
-	'V': {"10001", "10001", "10001", "10001", "10001", "01010", "00100"},
-	'W': {"10001", "10001", "10001", "10101", "10101", "11011", "10001"},
-	'X': {"10001", "10001", "01010", "00100", "01010", "10001", "10001"},
-	'Y': {"10001", "10001", "01010", "00100", "00100", "00100", "00100"},
-	'Z': {"11111", "00001", "00010", "00100", "01000", "10000", "11111"},
+type strokePt struct{ x, y int }
+
+// strokeGlyphs defines clean vector strokes for each character in Alphabet
+// inside a 24x36 logical cell centered at (12, 18).
+var strokeGlyphs = map[byte][][]strokePt{
+	'2': {{{2, 8}, {7, 2}, {17, 1}, {22, 7}, {20, 16}, {3, 35}, {23, 35}}},
+	'3': {{{2, 4}, {10, 1}, {19, 2}, {22, 8}, {19, 15}, {11, 17}, {20, 20}, {23, 27}, {19, 34}, {10, 35}, {2, 31}}},
+	'4': {{{17, 35}, {17, 1}, {1, 24}, {23, 24}}},
+	'6': {{{20, 3}, {14, 1}, {7, 4}, {2, 13}, {2, 26}, {6, 34}, {14, 35}, {21, 31}, {22, 24}, {18, 17}, {10, 16}, {2, 21}}},
+	'7': {{{1, 2}, {23, 2}, {8, 35}}},
+	'8': {{{12, 17}, {4, 13}, {3, 7}, {8, 1}, {16, 1}, {21, 7}, {20, 13}, {12, 17}, {3, 23}, {2, 30}, {8, 35}, {16, 35}, {22, 30}, {21, 23}, {12, 17}}},
+	'9': {{{22, 16}, {15, 21}, {7, 20}, {2, 13}, {3, 6}, {9, 1}, {17, 1}, {22, 8}, {22, 23}, {17, 33}, {9, 35}, {3, 32}}},
+	'A': {{{1, 35}, {12, 1}, {23, 35}}, {{5, 23}, {19, 23}}},
+	'E': {{{22, 2}, {3, 2}, {3, 34}, {22, 34}}, {{3, 18}, {18, 18}}},
+	'F': {{{22, 2}, {3, 2}, {3, 35}}, {{3, 18}, {18, 18}}},
+	'H': {{{2, 1}, {2, 35}}, {{22, 1}, {22, 35}}, {{2, 18}, {22, 18}}},
+	'K': {{{2, 1}, {2, 35}}, {{22, 2}, {3, 20}}, {{10, 14}, {23, 35}}},
+	'M': {{{1, 35}, {1, 1}, {12, 19}, {23, 1}, {23, 35}}},
+	'P': {{{2, 35}, {2, 1}, {16, 1}, {22, 6}, {22, 14}, {16, 19}, {2, 19}}},
+	'R': {{{2, 35}, {2, 1}, {16, 1}, {22, 6}, {22, 14}, {16, 19}, {2, 19}}, {{11, 19}, {23, 35}}},
+	'T': {{{1, 2}, {23, 2}}, {{12, 2}, {12, 35}}},
+	'Y': {{{1, 1}, {12, 18}, {23, 1}}, {{12, 18}, {12, 35}}},
+	'#': {{{8, 2}, {4, 34}}, {{20, 2}, {16, 34}}, {{1, 12}, {23, 12}}, {{1, 24}, {23, 24}}},
+	'?': {{{3, 8}, {8, 2}, {16, 2}, {21, 7}, {20, 13}, {12, 20}, {12, 24}}, {{12, 33}, {12, 35}}},
+	'*': {{{12, 3}, {12, 33}}, {{2, 10}, {22, 26}}, {{2, 26}, {22, 10}}},
+	'@': {{{20, 33}, {12, 35}, {4, 31}, {0, 22}, {1, 11}, {6, 3}, {15, 1}, {23, 6}, {25, 16}, {23, 24}, {18, 24}, {18, 12}, {11, 11}, {7, 17}, {8, 23}, {13, 24}, {18, 19}}},
 }
 
-// Fixed palette for fast paletted GIF encoding with rich distinct colors.
-var gifPalette = color.Palette{
-	color.RGBA{R: 244, G: 246, B: 251, A: 255}, // 0: bg light
-	color.RGBA{R: 224, G: 229, B: 240, A: 255}, // 1: subtle noise
-	color.RGBA{R: 214, G: 48, B: 49, A: 255},   // 2: crimson
-	color.RGBA{R: 9, G: 132, B: 227, A: 255},   // 3: blue
-	color.RGBA{R: 0, G: 158, B: 115, A: 255},   // 4: emerald
-	color.RGBA{R: 142, G: 68, B: 173, A: 255},  // 5: purple
-	color.RGBA{R: 211, G: 84, B: 0, A: 255},    // 6: orange
-	color.RGBA{R: 45, G: 52, B: 54, A: 255},    // 7: charcoal
-	color.RGBA{R: 255, G: 118, B: 117, A: 255}, // 8: soft red noise/line
-	color.RGBA{R: 116, G: 185, B: 255, A: 255}, // 9: soft blue noise/line
-	color.RGBA{R: 85, G: 239, B: 196, A: 255},  // 10: soft mint noise/line
-	color.RGBA{R: 162, G: 155, B: 254, A: 255}, // 11: soft violet noise/line
-	color.RGBA{R: 253, G: 203, B: 110, A: 255}, // 12: soft amber noise/line
-	color.RGBA{R: 223, G: 230, B: 233, A: 255}, // 13: soft gray occlusion
-	color.RGBA{R: 178, G: 190, B: 195, A: 255}, // 14: mid gray occlusion
-	color.RGBA{R: 24, G: 44, B: 97, A: 255},    // 15: deep navy
+// High-contrast light-background palette matching the unified rendering spec.
+var unifiedPalette = color.Palette{
+	color.RGBA{R: 249, G: 250, B: 255, A: 255}, // 0: crisp light canvas
+	color.RGBA{R: 28, G: 62, B: 162, A: 255},   // 1: cobalt
+	color.RGBA{R: 143, G: 29, B: 100, A: 255},  // 2: plum
+	color.RGBA{R: 0, G: 100, B: 98, A: 255},    // 3: teal
+	color.RGBA{R: 103, G: 45, B: 175, A: 255},  // 4: indigo
+	color.RGBA{R: 170, G: 57, B: 20, A: 255},   // 5: rust
+	color.RGBA{R: 11, G: 79, B: 135, A: 255},   // 6: slate blue
 }
 
 func cryptoRandInt(n int) int {
@@ -85,114 +83,290 @@ func cryptoRandInt(n int) int {
 	return int(v.Int64())
 }
 
-// RandomCode returns a cryptographically random 6-character code from Alphabet.
+// RandomCode returns a cryptographically random 6-character code containing at
+// least one digit, one letter, and one symbol from the unified alphabet.
 func RandomCode() string {
+	groups := [CodeLength]string{Digits, Letters, Symbols, Alphabet, Alphabet, Alphabet}
+	// Shuffle slot assignments so character categories appear in random order.
+	for i := len(groups) - 1; i > 0; i-- {
+		j := cryptoRandInt(i + 1)
+		groups[i], groups[j] = groups[j], groups[i]
+	}
 	b := make([]byte, CodeLength)
-	for i := range b {
-		b[i] = Alphabet[cryptoRandInt(len(Alphabet))]
+	for i, g := range groups {
+		b[i] = g[cryptoRandInt(len(g))]
 	}
 	return string(b)
 }
 
-// hiddenSetForFrame returns the 3 character indices hidden on frameIdx.
-// Because the 3x3 option grid uses an even-parity 3-bit code per half (any two
-// distinct halves differ in exactly 2 positions), revealing 2 bits of a half
-// uniquely identifies it, and even an answer-independent 2+1 split leaks a
-// unique minority bit on 1/3 of answers. Hiding one full half (3 chars) per
-// frame guarantees 0 visible positions in that half and exactly 3 candidates
-// remaining out of 9 on every frame, with zero side-channel from position,
-// while every character stays visible in 3 of 6 frames (660ms per half).
-func hiddenSetForFrame(frameIdx, startHalf int) [3]int {
-	half := ((frameIdx / (gifFrames / 2)) + startHalf) % 2
-	if half == 0 {
-		return [3]int{0, 1, 2}
+// safeSlotsForHalf finds the two positions in a 3-character half where answer
+// matches at least one other distinct half in opts, plus the remaining minority slot.
+// Showing only a safe slot always yields uniform 1/2 posterior over 2 matching halves.
+func safeSlotsForHalf(opts []string, answer string, offset int) (safe [2]int, minority int) {
+	ansHalf := answer[offset : offset+HalfLength]
+	seen := make(map[string]bool, GridColumns)
+	unique := make([]string, 0, GridColumns)
+	for _, o := range opts {
+		if len(o) != CodeLength {
+			continue
+		}
+		h := o[offset : offset+HalfLength]
+		if !seen[h] {
+			seen[h] = true
+			unique = append(unique, h)
+		}
 	}
-	return [3]int{3, 4, 5}
+	if len(unique) != GridColumns {
+		return [2]int{0, 1}, 2
+	}
+	k := 0
+	for pos := 0; pos < HalfLength; pos++ {
+		hits := 0
+		for _, h := range unique {
+			if h[pos] == ansHalf[pos] {
+				hits++
+			}
+		}
+		if hits >= 2 && k < 2 {
+			safe[k] = pos
+			k++
+		} else {
+			minority = pos
+		}
+	}
+	return safe, minority
 }
 
-// GenerateGIF creates a 6-character colored multi-frame animated GIF with per-frame
-// displacement, colored noise, interference lines, and full-half temporal occlusion so
-// a single frame screenshot cannot uniquely identify the 6-character answer.
-func GenerateGIF(code string) ([]byte, error) {
-	anim := &gif.GIF{LoopCount: 0}
+// buildOcclusionSchedule generates 16 frames of 3 independent hidden character slots.
+// Every 2-frame pair alternates between (left 2 hidden + right 1 hidden) and
+// (left 1 hidden + right 2 hidden). In the 2-hidden half, only a safe even-parity
+// position is shown, so every frame leaves exactly 2 indistinguishable candidates
+// out of 9 (zero single-frame deduction, uniform 50/50 posterior) while covering all
+// 6 positions and showing every character in >= 6 of 16 frames.
+func buildOcclusionSchedule(opts []string, answer string, startPhase int) [gifFrames][3]int {
+	leftSafe, leftMin := safeSlotsForHalf(opts, answer, 0)
+	rightSafe, rightMin := safeSlotsForHalf(opts, answer, HalfLength)
+	leftSingle := [4]int{(leftMin + 1) % 3, (leftMin + 2) % 3, leftMin, (leftMin + 1) % 3}
+	rightSingle := [4]int{(rightMin + 1) % 3, (rightMin + 2) % 3, rightMin, (rightMin + 1) % 3}
 
-	// Assign each character a distinct foreground color and base vertical offset.
-	charColors := make([]uint8, len(code))
-	baseDY := make([]int, len(code))
-	baseScale := 5
-	for i := range code {
-		charColors[i] = uint8(2 + ((i + cryptoRandInt(5)) % 6))
-		if i == 5 {
-			charColors[i] = 15 // deep navy option for contrast
+	var sched [gifFrames][3]int
+	pairs := gifFrames / 2
+	for pair := 0; pair < pairs; pair++ {
+		step := (pair + startPhase) % pairs
+		round := step / 2
+		var hidden [3]int
+		if step%2 == 0 {
+			showL := leftSafe[round%2]
+			idx := 0
+			for p := 0; p < HalfLength; p++ {
+				if p != showL {
+					hidden[idx] = p
+					idx++
+				}
+			}
+			hidden[2] = HalfLength + rightSingle[round%4]
+		} else {
+			hidden[0] = leftSingle[round%4]
+			showR := rightSafe[round%2]
+			idx := 1
+			for p := 0; p < HalfLength; p++ {
+				if p != showR {
+					hidden[idx] = HalfLength + p
+					idx++
+				}
+			}
 		}
-		baseDY[i] = 24 + cryptoRandInt(14)
+		sched[pair*2] = hidden
+		sched[pair*2+1] = hidden
 	}
-	startHalf := cryptoRandInt(2)
+	return sched
+}
 
-	// Each frame hides one full 3-character half (alternating halves across the 6 frames).
-	for frameIdx := 0; frameIdx < gifFrames; frameIdx++ {
-		img := image.NewPaletted(image.Rect(0, 0, gifWidth, gifHeight), gifPalette)
-		// Background fill (index 0).
-		for i := range img.Pix {
-			img.Pix[i] = 0
-		}
+// occlusionBlockRect returns the inclusive pixel bounds of one independent
+// single-character occlusion block centered at (cx, cy).
+func occlusionBlockRect(cx, cy int) (x0, y0, x1, y1 int) {
+	return cx - occlHalfW, cy - occlHalfH, cx + occlHalfW, cy + occlHalfH
+}
 
-		// Colored background noise speckles.
-		for n := 0; n < 320; n++ {
-			x := cryptoRandInt(gifWidth)
-			y := cryptoRandInt(gifHeight)
-			img.SetColorIndex(x, y, uint8(8+cryptoRandInt(6)))
-		}
-
-		// Crossing colored interference lines.
-		for l := 0; l < 4; l++ {
-			x0, y0 := cryptoRandInt(gifWidth), cryptoRandInt(gifHeight)
-			x1, y1 := cryptoRandInt(gifWidth), cryptoRandInt(gifHeight)
-			drawLine(img, x0, y0, x1, y1, uint8(8+cryptoRandInt(5)), 1+cryptoRandInt(2))
-		}
-
-		hidden := hiddenSetForFrame(frameIdx, startHalf)
-
-		for i := 0; i < len(code); i++ {
-			ch := code[i]
-			glyph, ok := font5x7[ch]
-			if !ok {
-				continue
+func paintOcclusionBlock(img *image.Paletted, cx, cy int) {
+	x0, y0, x1, y1 := occlusionBlockRect(cx, cy)
+	for x := x0; x <= x1; x++ {
+		img.SetColorIndex(x, y0, 1)
+		img.SetColorIndex(x, y1, 1)
+		img.SetColorIndex(x, cy, 1)
+		if (x-x0)%4 == 0 {
+			for y := y0 + 2; y <= y1-2; y += 4 {
+				img.SetColorIndex(x, y, 1)
 			}
-			// Slight per-frame jitter.
-			jitterX := cryptoRandInt(5) - 2
-			jitterY := cryptoRandInt(7) - 3
-			xBase := 14 + i*36 + jitterX
-			yBase := baseDY[i] + jitterY
-			shear := cryptoRandInt(3) - 1 // -1, 0, or 1
-			colIdx := charColors[i]
+		}
+	}
+	for y := y0; y <= y1; y++ {
+		img.SetColorIndex(x0, y, 1)
+		img.SetColorIndex(x1, y, 1)
+		frac := float64(y-y0) / float64(y1-y0)
+		d1 := x0 + int(math.Round(frac*float64(x1-x0)))
+		d2 := x1 - int(math.Round(frac*float64(x1-x0)))
+		img.SetColorIndex(d1, y, 1)
+		img.SetColorIndex(d2, y, 1)
+		if d1+1 <= x1 {
+			img.SetColorIndex(d1+1, y, 1)
+		}
+		if d2-1 >= x0 {
+			img.SetColorIndex(d2-1, y, 1)
+		}
+	}
+}
 
+// applyWaveColorsAndSlits recolors the entire ink layer in moving horizontal waves
+// and cuts 4 drifting narrow slits through the frame so masks and glyphs share one palette.
+func applyWaveColorsAndSlits(img *image.Paletted, phaseRad float64, seed int) {
+	w, h := img.Bounds().Dx(), img.Bounds().Dy()
+	nInks := len(unifiedPalette) - 1
+	for y := 0; y < h; y++ {
+		shift := seed + int(13*math.Sin(float64(y)/12+phaseRad))
+		for x := 0; x < w; x++ {
+			off := y*img.Stride + x
+			if img.Pix[off] != 0 {
+				img.Pix[off] = 1 + uint8(((x+shift+20)/29)%nInks)
+			}
+		}
+	}
+	for s := 0; s < 4; s++ {
+		base := float64(w) * (phaseRad/(2*math.Pi) + float64(s)/4)
+		for y := 0; y < h; y++ {
+			x := int(base+float64(y)*0.32+6*math.Sin(phaseRad*2+float64(y)/15+float64(s))) + seed + w
+			for d := 0; d < 4; d++ {
+				img.SetColorIndex((x+d)%w, y, 0)
+			}
+		}
+	}
+}
+
+// GenerateGIF creates a unified 268x104, 16-frame (120ms/frame, infinite loop)
+// animated GIF for code with an internally generated even-parity 3x3 option set.
+func GenerateGIF(code string) ([]byte, error) {
+	opts := GenerateOptions(code)
+	return GenerateGIFWithOptions(code, opts)
+}
+
+// GenerateGIFWithOptions renders the unified 268x104 animated GIF synchronized with opts
+// so every single frame guarantees at least 2 indistinguishable candidates out of 9.
+func GenerateGIFWithOptions(code string, opts []string) ([]byte, error) {
+	if len(code) != CodeLength {
+		code = RandomCode()
+	}
+	if len(opts) != GridOptionCount {
+		opts = GenerateOptions(code)
+	}
+	bounds := image.Rect(0, 0, gifWidth, gifHeight)
+
+	type charPose struct {
+		cx, cy int
+		angle  float64
+	}
+	poses := make([]charPose, CodeLength)
+	for i := 0; i < CodeLength; i++ {
+		deg := cryptoRandInt(61) - 30
+		if strings.IndexByte(Symbols, code[i]) >= 0 {
+			deg /= 2
+		}
+		poses[i] = charPose{
+			cx:    slotOriginX + slotStepX*i + cryptoRandInt(3) - 1,
+			cy:    slotOriginY + cryptoRandInt(11) - 5,
+			angle: float64(deg) * math.Pi / 180,
+		}
+	}
+
+	type orbitRing struct{ x, y, r int }
+	var rings [6]orbitRing
+	for i := range rings {
+		rings[i] = orbitRing{
+			x: (i*gifWidth + cryptoRandInt(gifWidth)) / 6,
+			y: 12 + cryptoRandInt(72),
+			r: 5 + cryptoRandInt(9),
+		}
+	}
+
+	ampX := 3.2 + float64(cryptoRandInt(61))/100
+	ampY := 3.8 + float64(cryptoRandInt(71))/100
+	basePhase := float64(cryptoRandInt(628)) / 100
+	waveSeed := cryptoRandInt(gifWidth)
+	startPhase := cryptoRandInt(gifFrames / 2)
+	sched := buildOcclusionSchedule(opts, code, startPhase)
+
+	anim := &gif.GIF{LoopCount: 0}
+	for f := 0; f < gifFrames; f++ {
+		hidden := sched[f]
+		layer := image.NewPaletted(bounds, unifiedPalette)
+		for i := 0; i < CodeLength; i++ {
+			pose := poses[i]
 			if i == hidden[0] || i == hidden[1] || i == hidden[2] {
-				// Skip glyph strokes completely and fill the entire slot with a gray block + crossing lines.
-				drawFilledRect(img, xBase-2, yBase-1, xBase+29, yBase+36, uint8(13+cryptoRandInt(2)))
-				drawLine(img, xBase-2, yBase, xBase+28, yBase+35, uint8(8+cryptoRandInt(5)), 3)
-				drawLine(img, xBase-2, yBase+35, xBase+28, yBase, uint8(8+cryptoRandInt(5)), 3)
+				paintOcclusionBlock(layer, pose.cx, pose.cy)
 				continue
 			}
-
-			for row, bits := range glyph {
-				for col := 0; col < len(bits); col++ {
-					if bits[col] != '1' {
-						continue
-					}
-					px := xBase + col*baseScale + (row-3)*shear/2
-					py := yBase + row*baseScale
-					drawFilledRect(img, px, py, px+baseScale, py+baseScale, colIdx)
+			sinA, cosA := math.Sincos(pose.angle)
+			for _, poly := range strokeGlyphs[code[i]] {
+				for k := 1; k < len(poly); k++ {
+					p0, p1 := poly[k-1], poly[k]
+					dx0, dy0 := float64(p0.x-12), float64(p0.y-18)
+					dx1, dy1 := float64(p1.x-12), float64(p1.y-18)
+					x0 := pose.cx + int(math.Round(cosA*dx0-sinA*dy0))
+					y0 := pose.cy + int(math.Round(sinA*dx0+cosA*dy0))
+					x1 := pose.cx + int(math.Round(cosA*dx1-sinA*dy1))
+					y1 := pose.cy + int(math.Round(sinA*dx1+cosA*dy1))
+					drawRoundStroke(layer, x0, y0, x1, y1, 5)
 				}
 			}
 		}
 
-		// Foreground light interference line.
-		drawLine(img, 0, cryptoRandInt(gifHeight), gifWidth-1, cryptoRandInt(gifHeight), uint8(8+cryptoRandInt(5)), 1)
+		frame := image.NewPaletted(bounds, unifiedPalette)
+		t := 2 * math.Pi * float64(f) / gifFrames
+		shiftX := make([]int, gifHeight)
+		for y := 0; y < gifHeight; y++ {
+			shiftX[y] = int(math.Round(ampX * math.Sin(float64(y)/13+basePhase+0.65*math.Sin(t))))
+		}
+		for x := 0; x < gifWidth; x++ {
+			shiftY := int(math.Round(ampY * math.Sin(float64(x)/16+basePhase+0.7*math.Cos(t))))
+			for y := 0; y < gifHeight; y++ {
+				frame.SetColorIndex(x, y, layer.ColorIndexAt(x+shiftX[y], y+shiftY))
+			}
+		}
 
-		anim.Image = append(anim.Image, img)
-		anim.Delay = append(anim.Delay, 22) // 220ms per frame (~1.32s full cycle)
-		anim.Disposal = append(anim.Disposal, gif.DisposalNone)
+		// Three drifting sinusoidal noise waves.
+		for w := 0; w < 3; w++ {
+			prevY := 0
+			for x := 0; x < gifWidth; x++ {
+				y := 26 + 26*w + int(13*math.Sin(float64(x)/(26+float64(w)*4)+basePhase+float64(w)*2+t))
+				if x > 0 {
+					drawRoundStroke(frame, x-1, prevY, x, y, 2)
+				}
+				prevY = y
+			}
+		}
+
+		// Six orbiting noise rings.
+		for i, rg := range rings {
+			ang := t + float64(i)
+			rcx := rg.x + int(12*math.Cos(ang))
+			rcy := rg.y + int(11*math.Sin(ang))
+			for step := 0; step < 100; step++ {
+				s, c := math.Sincos(float64(step) * math.Pi / 50)
+				frame.SetColorIndex(rcx+int(math.Round(c*float64(rg.r))), rcy+int(math.Round(s*float64(rg.r))), 1)
+			}
+		}
+
+		// Seven short random dash strokes.
+		for d := 0; d < 7; d++ {
+			x := cryptoRandInt(gifWidth-32) + 16
+			y := 16 + cryptoRandInt(gifHeight-32)
+			s, c := math.Sincos(float64(cryptoRandInt(314)) / 100)
+			span := float64(8 + cryptoRandInt(9))
+			drawRoundStroke(frame, x, y, x+int(math.Round(span*c)), y+int(math.Round(span*s)), 2)
+		}
+
+		applyWaveColorsAndSlits(frame, t, waveSeed)
+		anim.Image = append(anim.Image, frame)
+		anim.Delay = append(anim.Delay, gifDelayCS)
 	}
 
 	var buf bytes.Buffer
@@ -202,52 +376,20 @@ func GenerateGIF(code string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func drawFilledRect(img *image.Paletted, x0, y0, x1, y1 int, col uint8) {
-	b := img.Bounds()
-	if x0 < b.Min.X {
-		x0 = b.Min.X
-	}
-	if y0 < b.Min.Y {
-		y0 = b.Min.Y
-	}
-	if x1 > b.Max.X {
-		x1 = b.Max.X
-	}
-	if y1 > b.Max.Y {
-		y1 = b.Max.Y
-	}
-	for y := y0; y < y1; y++ {
-		for x := x0; x < x1; x++ {
-			img.SetColorIndex(x, y, col)
-		}
-	}
-}
-
-func drawLine(img *image.Paletted, x0, y0, x1, y1 int, col uint8, thickness int) {
-	dx := absInt(x1 - x0)
-	dy := -absInt(y1 - y0)
-	sx := -1
-	if x0 < x1 {
-		sx = 1
-	}
-	sy := -1
-	if y0 < y1 {
-		sy = 1
-	}
-	err := dx + dy
-	for {
-		drawFilledRect(img, x0, y0, x0+thickness, y0+thickness, col)
-		if x0 == x1 && y0 == y1 {
-			break
-		}
-		e2 := 2 * err
-		if e2 >= dy {
-			err += dy
-			x0 += sx
-		}
-		if e2 <= dx {
-			err += dx
-			y0 += sy
+func drawRoundStroke(img *image.Paletted, x0, y0, x1, y1, width int) {
+	steps := max(1, absInt(x1-x0), absInt(y1-y0))
+	half := width / 2
+	radiusSq := width * width / 4
+	for i := 0; i <= steps; i++ {
+		px := x0 + (x1-x0)*i/steps
+		py := y0 + (y1-y0)*i/steps
+		for dy := 0; dy < width; dy++ {
+			for dx := 0; dx < width; dx++ {
+				if width > 2 && (dx-half)*(dx-half)+(dy-half)*(dy-half) > radiusSq {
+					continue
+				}
+				img.SetColorIndex(px+dx-half, py+dy-half, 1)
+			}
 		}
 	}
 }

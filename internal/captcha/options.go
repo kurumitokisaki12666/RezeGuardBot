@@ -111,6 +111,51 @@ func hasUnmixedLine(opts []string) bool {
 	return false
 }
 
+func pickGlyphPairFrom(pool string) (byte, byte) {
+	b := []byte(pool)
+	rand.Shuffle(len(b), func(i, j int) { b[i], b[j] = b[j], b[i] })
+	first := b[0]
+	for _, cand := range b[1:] {
+		if cand != first && !isConfusable(first, cand) {
+			return first, cand
+		}
+	}
+	return first, b[1]
+}
+
+// NewGroupedChallenge builds a unified 6-char challenge whose 6 positions are
+// drawn from shuffled category pools {Digits, Letters, Symbols, Alphabet, Alphabet, Alphabet}.
+// Every position uses 2 distinct non-confusable glyphs; the 9 options form the
+// Cartesian product of 3 even-parity prefixes and 3 even-parity suffixes with
+// no complete prefix or suffix group on any row or column.
+func NewGroupedChallenge() (string, []string) {
+	pools := [CodeLength]string{Digits, Letters, Symbols, Alphabet, Alphabet, Alphabet}
+	rand.Shuffle(len(pools), func(i, j int) { pools[i], pools[j] = pools[j], pools[i] })
+
+	var leftA, leftB [HalfLength]byte
+	var rightA, rightB [HalfLength]byte
+	for i := 0; i < HalfLength; i++ {
+		leftA[i], leftB[i] = pickGlyphPairFrom(pools[i])
+		rightA[i], rightB[i] = pickGlyphPairFrom(pools[HalfLength+i])
+	}
+
+	prefixes := buildEvenParityHalves(leftA, leftB)
+	suffixes := buildEvenParityHalves(rightA, rightB)
+	opts := make([]string, 0, GridOptionCount)
+	for _, p := range prefixes {
+		for _, s := range suffixes {
+			opts = append(opts, p+s)
+		}
+	}
+	for attempt := 0; attempt < 256; attempt++ {
+		rand.Shuffle(len(opts), func(i, j int) { opts[i], opts[j] = opts[j], opts[i] })
+		if !hasUnmixedLine(opts) {
+			break
+		}
+	}
+	return opts[cryptoRandInt(len(opts))], opts
+}
+
 // GenerateOptions creates 9 shuffled candidate strings formed as the Cartesian product
 // of 3 even-parity prefixes and 3 even-parity suffixes:
 //   - each position uses 2 distinct non-confusable glyphs;

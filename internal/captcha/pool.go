@@ -94,9 +94,8 @@ func (p *Pool) buildOne() (Challenge, error) {
 }
 
 func buildChallenge() (Challenge, error) {
-	answer := RandomCode()
-	opts := GenerateOptions(answer)
-	gifBytes, err := GenerateGIF(answer)
+	answer, opts := NewGroupedChallenge()
+	gifBytes, err := GenerateGIFWithOptions(answer, opts)
 	if err != nil {
 		return Challenge{}, err
 	}
