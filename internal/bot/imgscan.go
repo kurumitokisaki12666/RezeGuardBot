@@ -170,7 +170,7 @@ func (s *Service) scanImageMessage(ctx context.Context, msg *telego.Message, bod
 					}
 					level, _, dist := imgscan.MatchPHash(hash, entries)
 					if level == imgscan.PHashHit {
-						reason := fmt.Sprintf("广告图指纹命中 (pHash 距离=%d)", dist)
+						reason := fmt.Sprintf("又是同款广告图（pHash 指纹距离=%d），已经拆掉", dist)
 						imgscan.SaveCache(callCtx, cache, uniqueID, imgscan.CachedVerdict{Matched: true, Engine: "phash", Reason: reason, PHash: hash})
 						joinedAt, _ := s.Store.MemberJoinedAt(callCtx, group, user)
 						isEstablished := joinedAt > 0 && time.Now().Unix()-joinedAt >= 7*86400
@@ -187,7 +187,7 @@ func (s *Service) scanImageMessage(ctx context.Context, msg *telego.Message, bod
 		if cfg.QREnabled {
 			for _, qrText := range imgscan.DecodeQRCodes(img) {
 				if matched, reason := s.evaluateImageText(callCtx, msg, qrText); matched {
-					fullReason := "二维码广告：" + reason
+					fullReason := "这张图里藏了引线（二维码引流：" + reason + "），已经拆掉"
 					imgscan.SaveCache(callCtx, cache, uniqueID, imgscan.CachedVerdict{Matched: true, Engine: "qr", Reason: fullReason, PHash: hash})
 					s.handleImageMatch(callCtx, msg, uniqueID, "qr", fullReason, hash, true)
 					return
@@ -198,7 +198,7 @@ func (s *Service) scanImageMessage(ctx context.Context, msg *telego.Message, bod
 			ocrText, vErr := s.ImgVLM.ExtractText(callCtx, group, cfg.DailyVLMQuota, img)
 			if vErr == nil && ocrText != "" {
 				if matched, reason := s.evaluateImageText(callCtx, msg, ocrText); matched {
-					fullReason := "图片 OCR 广告：" + reason
+					fullReason := "这张图里的字藏了引线（OCR：" + reason + "），已经拆掉"
 					imgscan.SaveCache(callCtx, cache, uniqueID, imgscan.CachedVerdict{Matched: true, Engine: "vlm", Reason: fullReason, PHash: hash})
 					s.handleImageMatch(callCtx, msg, uniqueID, "vlm", fullReason, hash, true)
 					return

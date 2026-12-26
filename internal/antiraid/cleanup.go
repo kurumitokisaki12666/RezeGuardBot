@@ -57,9 +57,9 @@ func NewBatchID(groupID int64, now time.Time) string {
 // FormatDryRunPreview renders a Dry-Run preview with total count and up to 15 sample accounts.
 func FormatDryRunPreview(batchID string, candidates []JoinRecord, action string) string {
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("<b>🧹 事后批量清理预览（Dry-Run）</b>\n批次：<code>%s</code>\n", batchID))
+	b.WriteString(fmt.Sprintf("<b>💣 事后批量清理预览（Dry-Run）</b>\n批次：<code>%s</code>\n", batchID))
 	b.WriteString(fmt.Sprintf("预计处置人数：<b>%d 人</b>（动作：<b>%s</b>）\n", len(candidates), actionLabel(action)))
-	b.WriteString("<i>已自动豁免管理员、白名单及通过验证且有正常发言的老成员。</i>\n\n")
+	b.WriteString("<i>放心，管理员、白名单以及通过验证并正常聊过天的老成员蕾塞都帮你划掉了。</i>\n\n")
 	limit := len(candidates)
 	if limit > 15 {
 		limit = 15

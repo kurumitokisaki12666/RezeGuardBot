@@ -80,7 +80,7 @@ func (s *Service) previewQuestion(ctx context.Context, user int64) error {
 	msg, err := s.API.SendAnimation(ctx, &telego.SendAnimationParams{
 		ChatID:      chat(user),
 		Animation:   telegoutil.FileFromBytes(ch.GIF, "preview.gif"),
-		Caption:     "🧪 预览 · 六字符彩色动态图 + 3×3 九宫格\n请在 120 秒内看清全部 6 位字符后点选正确选项（600ms 内抢点计失败）：",
+		Caption:     "🧪 预览 · 六字符彩色动态图 + 3×3 九宫格\n请在 120 秒内看清 6 位字符后点选（600ms 内抢点计失败，放心试手）：",
 		ReplyMarkup: &telego.InlineKeyboardMarkup{InlineKeyboard: rows},
 	})
 	if err != nil {
@@ -114,14 +114,14 @@ func (s *Service) previewAnswer(user int64, message int, nonce, value string) st
 	}
 	if p.sentAtMs > 0 && time.Now().UnixMilli()-p.sentAtMs < 600 {
 		delete(s.previews, user)
-		return "触发防抢点（<600ms），本次计失败。请重新预览。"
+		return "触发防抢点（<600ms），正式验证会直接计一次失败哦。重新预览再试试。"
 	}
 	if !strings.HasPrefix(value, "ok") {
 		delete(s.previews, user)
-		return "选择有误，正式验证会立即更换新动态图。"
+		return "不对哦，正式验证会立刻换一张新动态图。"
 	}
 	delete(s.previews, user)
-	return "✅ 预览通过。群权限保持原状。"
+	return "✅ 预览通过，手感不错。群权限保持原状。"
 }
 
 // Keep unused import check clean when captcha package is referenced.

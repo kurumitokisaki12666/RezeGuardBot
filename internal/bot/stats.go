@@ -108,17 +108,17 @@ func formatStatsText(title string, days int, st storage.DailyStats) string {
 		label = "30 天"
 	}
 	passRate, timeoutRate, appealRate, undoRate, totalBlocks := ComputeRates(st)
-	return fmt.Sprintf("<b>📊 数据统计（近 %s）· %s</b>\n\n"+
-		"• 入群总数：<b>%d</b>\n"+
-		"• 动态验证：通过 <b>%.1f%%</b>（%d）· 超时 <b>%.1f%%</b>（%d）· 抢点拦截 <b>%d</b>\n"+
-		"• 分引擎拦截（总计 <b>%d</b>）：\n"+
+	return fmt.Sprintf("<b>📊 蕾塞的值班账本（近 %s）· %s</b>\n\n"+
+		"• 进门人数：<b>%d</b>\n"+
+		"• 动态图验证：通过 <b>%.1f%%</b>（%d）· 超时 <b>%.1f%%</b>（%d）· 抢点拦下 <b>%d</b>\n"+
+		"• 各防线拦截（总计 <b>%d</b>）：\n"+
 		"  ├ 反混淆广告：<b>%d</b>\n"+
-		"  ├ 外链拦截：<b>%d</b>\n"+
-		"  ├ 多源黑名单：<b>%d</b>\n"+
+		"  ├ 风险外链：<b>%d</b>\n"+
+		"  ├ 黑名单防线：<b>%d</b>\n"+
 		"  ├ Anti-Raid：<b>%d</b>\n"+
-		"  ├ 图片识别：<b>%d</b>\n"+
-		"  └ 资料层：<b>%d</b>\n"+
-		"• 误杀代理指标：申诉率 <b>%.1f%%</b>（%d）· 一键撤销率 <b>%.1f%%</b>（%d）",
+		"  ├ 图片排雷：<b>%d</b>\n"+
+		"  └ 资料安检：<b>%d</b>\n"+
+		"• 误伤参考：申诉率 <b>%.1f%%</b>（%d）· 撤销率 <b>%.1f%%</b>（%d）",
 		label, title, st.Joins,
 		passRate, st.VerifyPass, timeoutRate, st.VerifyTimeout, st.VerifyRush,
 		totalBlocks, st.BlockAd, st.BlockLink, st.BlockBlacklist, st.BlockRaid, st.BlockImg, st.BlockProfile,

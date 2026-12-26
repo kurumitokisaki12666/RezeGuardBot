@@ -141,7 +141,7 @@ func (s *Service) join(ctx context.Context, group, joined int64, user telego.Use
 			_ = s.applySanction(ctx, storage.Case{
 				Group: group, User: user.ID, Created: time.Now().Unix(), Until: until,
 				Source: fmt.Sprintf("raid:%d:%d", user.ID, joined), Kind: "ban", Name: user.FirstName,
-				Reason: "Anti-Raid 应急态自动拦截",
+				Reason: "闻到火药味了：Anti-Raid 应急态自动拦截",
 			})
 			if raidAction == "kick" {
 				_ = s.API.UnbanChatMember(ctx, &telego.UnbanChatMemberParams{ChatID: chat(group), UserID: user.ID, OnlyIfBanned: true})
@@ -172,7 +172,7 @@ func (s *Service) join(ctx context.Context, group, joined int64, user telego.Use
 			c := storage.Case{
 				Group: group, User: user.ID, Created: time.Now().Unix(), Until: 0,
 				Source: fmt.Sprintf("bl:%d:%d", user.ID, joined), Kind: "ban", Name: user.FirstName,
-				Reason: "黑名单拦截：" + reason,
+				Reason: "黑名单引线命中：" + reason,
 			}
 			_ = s.applySanction(ctx, c)
 			s.recordStat(ctx, group, "block_blacklist")
@@ -254,7 +254,7 @@ func (s *Service) join(ctx context.Context, group, joined int64, user telego.Use
 	if deliveryMode == "private" {
 		return s.sendPrivateJumpEntry(ctx, v)
 	}
-	caption := fmt.Sprintf("💣 %s，欢迎～请在 %d 秒内看清动态图中的 6 位彩色字符，点选正确选项（共 %d 次机会）：",
+	caption := fmt.Sprintf("💣 %s，欢迎～先过了蕾塞这一关吧。\n请在 %d 秒内看清动态图里的 6 位彩色字符，点选正确选项（共 %d 次机会）：",
 		user.FirstName, int(window.Seconds()), maxAttempts)
 	sent, sentAtMs, err := s.sendDynamicChallenge(ctx, v, group, caption, true)
 	if err != nil || sent == nil {
@@ -424,8 +424,8 @@ func (s *Service) finishTimeout(ctx context.Context, v storage.Verification) err
 	_ = s.Store.UpdateJoinLogVerify(ctx, v.Group, v.User, "timeout")
 	penalized, err := s.Store.Penalize(ctx, storage.Case{
 		Group: v.Group, User: v.User, Created: time.Now().Unix(), Source: fmt.Sprintf("verify:%d", v.ID),
-		Kind: "mute", Reason: "动态图入群验证超时禁言", Name: v.Name,
-	}, v.ID, fmt.Sprintf("💣 %s 未在规定时间内完成动态图验证，暂时禁言。觉得误伤可点击下方申诉。", v.Name))
+		Kind: "mute", Reason: "动态图验证超时禁言", Name: v.Name,
+	}, v.ID, fmt.Sprintf("💣 %s 时间到了还没完成验证，先静音休息一下。觉得误伤了，点下面「申诉」告诉我。", v.Name))
 	if err != nil {
 		return err
 	}
@@ -852,9 +852,9 @@ func (s *Service) decide(ctx context.Context, q *telego.CallbackQuery, id int64,
 		if c.Kind == "ban" {
 			s.syncFederationUnban(final, c.Group, c.User)
 		}
-		s.updatePenaltyCards(final, id, fmt.Sprintf("✅ %s 的申诉已通过，处罚已解除。", c.Name))
+		s.updatePenaltyCards(final, id, fmt.Sprintf("💣 误伤了，抱歉。%s 的申诉已通过，处罚已撤销。", c.Name))
 	} else {
-		s.updatePenaltyCards(final, id, fmt.Sprintf("%s\n\n❌ 申诉已被管理员拒绝。", penaltyNotice(c)))
+		s.updatePenaltyCards(final, id, fmt.Sprintf("%s\n\n管理员看过了，这次申诉未通过，维持原处罚。", penaltyNotice(c)))
 	}
 	return result, nil
 }

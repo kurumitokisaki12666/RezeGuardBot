@@ -80,7 +80,7 @@ func (s *Service) startManualVerify(ctx context.Context, group, actor int64, use
 	mention := fmt.Sprintf(`<a href="tg://user?id=%d">%s</a>`, v.User, html.EscapeString(v.Name))
 	sent, err := s.API.SendMessage(ctx, &telego.SendMessageParams{
 		ChatID:    chat(v.Group),
-		Text:      fmt.Sprintf("💣 %s，管理员要求你进行人工复核验证。\n验证通过前将暂停一切发言权限，请在 <b>24 小时内</b>点击下方按钮前往私聊完成动态图验证，超时将自动移出群组（仅本人有效）。", mention),
+		Text:      fmt.Sprintf("💣 %s，管理员请你配合做一次人工复核。\n完成前先暂停发言，请在 <b>24 小时内</b>点下方按钮去私聊完成动态图验证，超时自动移出群组（仅本人有效）。", mention),
 		ParseMode: telego.ModeHTML,
 		ReplyMarkup: &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{
 			{{Text: "🔐 前往私聊验证", URL: fmt.Sprintf("https://t.me/%s?start=verify_%d", s.Username, v.ID)}},
@@ -135,7 +135,7 @@ func (s *Service) timeoutManualVerify(ctx context.Context, v storage.Verificatio
 	}
 	cleanup()
 	_ = s.Store.AuditAction(final, v.Group, v.User, "GO_MANUAL_VERIFY_KICK", fmt.Sprintf("24h 未验证自动移出 session=%d", v.ID))
-	_ = s.sendText(final, v.Group, fmt.Sprintf("💣 %s 24 小时内未完成管理员人工复核验证，已自动移出群组。", v.Name))
+	_ = s.sendText(final, v.Group, fmt.Sprintf("💣 %s 24 小时内没完成人工复核，先移出群了。", v.Name))
 	return nil
 }
 
@@ -147,7 +147,7 @@ func (s *Service) sendPrivateJumpEntry(ctx context.Context, v storage.Verificati
 	mention := fmt.Sprintf(`<a href="tg://user?id=%d">%s</a>`, v.User, html.EscapeString(v.Name))
 	msg, err := s.API.SendMessage(ctx, &telego.SendMessageParams{
 		ChatID:    chat(v.Group),
-		Text:      fmt.Sprintf("💣 %s，欢迎～请在 %d 秒内点击下方按钮前往私聊完成动态图验证（仅本人有效，通过或超时后自动清理）。", mention, remaining),
+		Text:      fmt.Sprintf("💣 %s，欢迎～请在 %d 秒内点下方按钮去私聊完成动态图验证（仅本人有效，完成后自动清理）。", mention, remaining),
 		ParseMode: telego.ModeHTML,
 		ReplyMarkup: &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{
 			{{Text: "📩 前往私聊验证", URL: fmt.Sprintf("https://t.me/%s?start=verify_%d", s.Username, v.ID)}},
@@ -201,11 +201,11 @@ func (s *Service) openHigh(ctx context.Context, user int64, payload string) erro
 	if maxAttempts <= 0 {
 		maxAttempts = 2
 	}
-	caption := fmt.Sprintf("💣 动态图入群验证（剩余约 %d 秒，共 %d 次机会）\n请看清动态图中显示的 6 位彩色字符，点选正确选项：", remaining, maxAttempts)
+	caption := fmt.Sprintf("💣 动态图验证（剩余约 %d 秒，共 %d 次机会）\n看清动态图里的 6 位彩色字符，选对就能回群聊天啦：", remaining, maxAttempts)
 	if v.Mode == storage.ModeManualVerify {
 		hours := remaining / 3600
 		mins := (remaining % 3600) / 60
-		caption = fmt.Sprintf("💣 管理员人工复核验证（剩余约 %d 小时 %d 分钟）\n请看清动态图中显示的 6 位彩色字符，通过后立即恢复群内发言：", hours, mins)
+		caption = fmt.Sprintf("💣 人工复核验证（剩余约 %d 小时 %d 分钟）\n看清动态图里的 6 位彩色字符，通过后立即恢复发言：", hours, mins)
 	}
 	msg, sentAtMs, err := s.sendDynamicChallenge(ctx, v, user, caption, false)
 	if err != nil {

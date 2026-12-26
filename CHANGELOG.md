@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.8
+
+### Added
+- 无（纯文案统一版本）。
+
+### Changed
+- **全仓用户可见文案统一为「蕾塞」人设风格（纯文案调整，无业务逻辑、判定阈值、回调数据、命令名或表结构变更）**：
+  - 温柔亲切日常/欢迎/帮助 + 短冷带压迫感执法/拦截 + 诚恳给台阶的误杀申诉/撤销。
+  - 执法与系统通知统一 `💣` 前缀；面板页面保留各自功能图标并统一标题风格（黑名单防线 / 防爆群警戒 / 图片排雷 / 资料安检 / 值班账本）。
+  - 术语统一：全仓「严苛验证 / 严格验证」统一为「**加严验证**」并在黑名单防线页注明含义（2 次机会 · 1000ms 防抢点）；统一使用「验证 / 复核 / 申诉 / 撤销」。
+  - 涵盖文件：`internal/bot/antiraid.go`、`internal/antiraid/cleanup.go`、`internal/bot/dynamic_captcha.go`、`internal/bot/imgscan.go`、`internal/bot/profile_guard.go`、`internal/bot/entry.go`、`internal/bot/high.go`、`internal/bot/service.go`、`internal/bot/sanctions.go`、`internal/bot/verification_release.go`、`internal/bot/stats.go`、`internal/bot/panel.go`、`internal/bot/preview.go`。
+- `README.md` 开头补充两三句蕾塞人设介绍，功能列表保持专业准确。
+
+### Removed
+- 无。
+
+### Migration
+- 无数据库迁移或新增环境变量。
+
+### Fixed
+- 无。
+
 ## 0.3.7
 
 ### Added

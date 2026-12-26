@@ -8,7 +8,9 @@
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE) ![Go](https://img.shields.io/badge/Go-1.27.4-00ADD8) [![Release](https://img.shields.io/github/v/release/kurumitokisaki12666/RezeGuardBot)](https://github.com/kurumitokisaki12666/RezeGuardBot/releases)
 </div>
 
-RezeGuardBot 是一个用 Go 编写、基于 [telego](https://github.com/mymmrac/telego) 的 Telegram 群组管理与反垃圾机器人。覆盖多源黑名单融合、六字符彩色动态图九宫格验证、双窗口 Anti-Raid 防爆群、中文反混淆广告拦截、纯 Go 图片二维码/感知哈希识别（含可选外部 VLM OCR）、编辑消息复检、资料层防护、跨群联邦封禁闭环与数据统计看板。（项目名 Reze 取自《电锯人》的蕾塞。）
+RezeGuardBot 是一个用 Go 编写、基于 [telego](https://github.com/mymmrac/telego) 的 Telegram 群组管理与反垃圾机器人。项目名 **Reze** 取自《电锯人》的蕾塞：平时像温柔亲切的邻家姐姐一样迎接新人、递上控制台；遇到广告号、爆群脚本与引流陷阱时，就会立刻拉响引线利落拆掉。误伤时她也会诚恳道歉、留足申诉与一键撤销台阶。
+
+覆盖多源黑名单融合、六字符彩色动态图九宫格验证、双窗口 Anti-Raid 防爆群、中文反混淆广告拦截、纯 Go 图片二维码/感知哈希识别（含可选外部 VLM OCR）、编辑消息复检、资料层防护、跨群联邦封禁闭环与值班数据统计。
 
 本项目继续沿用 MySQL 8 + Redis + Docker Compose 架构增量演进，兼容存量群配置、审计表与历史处罚数据。
 

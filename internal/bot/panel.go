@@ -885,16 +885,17 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 		if err != nil {
 			return "", nil, err
 		}
-		medLabel := "严格验证"
+		medLabel := "加严验证"
 		if bp.MediumAction == "log_only" {
 			medLabel = "仅记审计"
 		}
-		text := fmt.Sprintf("<b>🧾 多源黑名单融合 · %s</b>\n\n"+
-			"• 白名单/申诉豁免：优先级最高（跳过所有外部源）\n"+
-			"• <b>CAS</b>（需配 <code>REZE_CAS_API_KEY</code>，Fail-Open 熔断）：<b>%s</b>\n"+
-			"• <b>LOLS 本地快照</b>（scammers 直接拦截，banlist 中置信）：<b>%s</b>\n"+
-			"• <b>GKY 辅助查询</b>（限速 ≤3 req/s，Fail-Open）：<b>%s</b>\n"+
-			"• 中置信单源命中动作：<b>%s</b>",
+		text := fmt.Sprintf("<b>🧾 黑名单防线 · %s</b>\n\n"+
+			"名单上的熟面孔，蕾塞会提前在门口拦下来：\n"+
+			"• 白名单/申诉豁免：优先级最高，直接放行\n"+
+			"• <b>CAS</b>（需配 <code>REZE_CAS_API_KEY</code>，故障放行+熔断）：<b>%s</b>\n"+
+			"• <b>LOLS 本地快照</b>（骗子库直接拦截，普通库中置信）：<b>%s</b>\n"+
+			"• <b>GKY 辅助查询</b>（限速 ≤3 req/s，故障放行）：<b>%s</b>\n"+
+			"• 中置信单源命中：<b>%s</b>（加严验证 = 2 次机会 · 1000ms 防抢点）",
 			title, onOffText(bp.CASEnabled), onOffText(bp.LOLSEnabled), onOffText(bp.GKYEnabled), medLabel)
 		rows := [][]telego.InlineKeyboardButton{
 			{btn("CAS："+onOffBadge(bp.CASEnabled), "set:bl:cas"), btn("LOLS："+onOffBadge(bp.LOLSEnabled), "set:bl:lols")},
@@ -912,18 +913,19 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 		if rc.BurstLimit > 0 {
 			limText = fmt.Sprintf("%d 人/%ds", rc.BurstLimit, rc.BurstWindowSec)
 		}
-		actLabel := "温和静音+严苛验证"
+		actLabel := "温和静音 + 加严验证"
 		if rc.Action == "kick" {
 			actLabel = "直接踢出"
 		} else if rc.Action == "temp_ban" {
 			actLabel = "临时封禁 1h"
 		}
-		text := fmt.Sprintf("<b>🚨 Anti-Raid 双窗口防爆群 · %s</b>\n\n"+
+		text := fmt.Sprintf("<b>🚨 防爆群警戒 · %s</b>\n\n"+
+			"闻到火药味的时候，蕾塞会先把门关紧：\n"+
 			"• 防爆开关：<b>%s</b>\n"+
 			"• 突发阈值：<b>%s</b>（小群5 / 中群10 / 大群20）\n"+
 			"• 慢滴渗透：<b>%d 人/1h</b> 且失败率 ≥ <b>%.0f%%</b>\n"+
 			"• 应急动作：<b>%s</b>（默认 30m，滑动上限 6h，冷却 10m）\n"+
-			"• 群级限速：自动保底 20 msg/min，超速切换私聊跳转验证",
+			"• 限速保底：自动守住 20 msg/min，超速切私聊验证",
 			title, onOffText(rc.Enabled), limText, rc.SlowHourlyLimit, rc.SlowFailRatio*100, actLabel)
 		rows := [][]telego.InlineKeyboardButton{
 			{btn("防爆开关："+onOffBadge(rc.Enabled), "set:raid:toggle"), btn("动作："+actLabel, "set:raid:action")},
@@ -937,10 +939,11 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 		if err != nil {
 			return "", nil, err
 		}
-		text := fmt.Sprintf("<b>🖼️ 图片广告识别 · %s</b>\n\n"+
+		text := fmt.Sprintf("<b>🖼️ 图片排雷 · %s</b>\n\n"+
+			"专门拆图片里的引线，本地检查对全员生效：\n"+
 			"• 总开关：<b>%s</b>\n"+
-			"• 本地二维码扫描（gozxing MIT + 五区裁剪，全员生效）：<b>%s</b>\n"+
-			"• 本地 pHash 指纹匹配（goimagehash BSD，距离 ≤5，全员生效）：<b>%s</b>\n"+
+			"• 本地二维码扫描（五区裁剪补扫）：<b>%s</b>\n"+
+			"• 本地 pHash 指纹匹配（距离 ≤5）：<b>%s</b>\n"+
 			"• 外部视觉 OCR（VLM API，默认关闭）：<b>%s</b>\n"+
 			"• VLM 仅限低信任/新人（入群 <7d）：<b>%s</b>（配额 %d 张/天）",
 			title, onOffText(ic.Enabled), onOffBadge(ic.QREnabled), onOffBadge(ic.PHashEnabled),
@@ -957,7 +960,7 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 		if err != nil {
 			return "", nil, err
 		}
-		actText := "严苛验证"
+		actText := "加严验证"
 		switch pg.Action {
 		case "warn_mute":
 			actText = "禁言 1h"
@@ -966,13 +969,13 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 		case "ban":
 			actText = "封禁"
 		}
-		text := fmt.Sprintf("<b>🪪 资料层防护 · %s</b>\n\n"+
-			"覆盖普通入群与门外审批双入口：\n"+
+		text := fmt.Sprintf("<b>🪪 资料安检 · %s</b>\n\n"+
+			"进门前先瞄一眼名片，覆盖普通入群与门外审批：\n"+
 			"• 昵称检查（反混淆引擎）：<b>%s</b>\n"+
 			"• 用户名检查：<b>%s</b>\n"+
 			"• 简介 Bio 检查（5m 缓存）：<b>%s</b>\n"+
-			"• 头像零成本检查（QR + pHash，失败静默跳过）：<b>%s</b>\n"+
-			"• 命中默认动作：<b>%s</b>（撤销自动加 30 天白名单）",
+			"• 头像零成本检查（QR + pHash，失败跳过）：<b>%s</b>\n"+
+			"• 命中默认动作：<b>%s</b>（撤销自动豁免 30 天）",
 			title, onOffBadge(pg.CheckName), onOffBadge(pg.CheckUsername), onOffBadge(pg.CheckBio), onOffBadge(pg.CheckAvatar), actText)
 		rows := [][]telego.InlineKeyboardButton{
 			{btn("昵称："+onOffBadge(pg.CheckName), "set:pg:name"), btn("用户名："+onOffBadge(pg.CheckUsername), "set:pg:user")},
@@ -1009,11 +1012,11 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 		if fc.FederationID != "" {
 			fedLabel = "<code>" + html.EscapeString(fc.FederationID) + "</code>"
 		}
-		text := fmt.Sprintf("<b>🌐 跨群联邦同步（GlobalBan 闭环）· %s</b>\n\n"+
+		text := fmt.Sprintf("<b>🌐 跨群联邦 · %s</b>\n\n"+
 			"• 联邦 ID：%s\n"+
 			"• 同步封禁（同联邦群显式授权）：<b>%s</b>\n"+
-			"• 同步撤销/解封：<b>%s</b>\n"+
-			"<i>默认关闭；绝不强行跨无关群连坐。</i>",
+			"• 同步撤销：<b>%s</b>\n"+
+			"<i>默认关闭；蕾塞不会把无关的群绑在一起。</i>",
 			title, fedLabel, onOffText(fc.SyncBan), onOffText(fc.SyncUnban))
 		rows := [][]telego.InlineKeyboardButton{
 			{btn("🔑 设置/修改联邦 ID", "wiz:fedid"), btn("🗑️ 解绑联邦", "set:fed:clear")},
@@ -1045,13 +1048,13 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 		if guard.VerifyInDM {
 			timeoutSec = capCfg.TimeoutPrivateSec
 		}
-		text := fmt.Sprintf("<b>🔐 入群验证设置 · %s</b>\n\n"+
-			"• 当前状态：<b>%s</b>（唯一模式：六字符彩色动态图 + 3×3 九宫格）\n"+
+		text := fmt.Sprintf("<b>🔐 入群验证 · %s</b>\n\n"+
+			"• 当前状态：<b>%s</b>（六字符彩色动态图 + 3×3 九宫格）\n"+
 			"• 出题位置：<b>%s</b>\n"+
 			"• 验证超时：<b>%d 秒</b> · 最大尝试：<b>%d 次</b>\n"+
-			"• 防抢点阈值：<b>%d ms</b>（严苛档固定 1000 ms）\n"+
-			"• 24h 单用户失败预算：<b>%d 次</b>（超限移出并冷却 24h）\n"+
-			"• 门外入群审批：<b>%s</b>（配合需审批邀请链接生效）",
+			"• 防抢点阈值：<b>%d ms</b>（加严档固定 1000 ms）\n"+
+			"• 24h 失败预算：<b>%d 次</b>（超限移出并冷却 24h）\n"+
+			"• 门外审批：<b>%s</b>（配合需审批邀请链接生效）",
 			title, verifyModeLabel(g.Verify, g.Mode), locLabel, timeoutSec, capCfg.MaxAttempts, capCfg.MinClickMs, capCfg.BudgetLimit, onOffText(comm.Entry))
 		toggleBtn := btn("✅ 开启验证", "set:verify:dynamic_grid")
 		if g.Verify {
@@ -1188,7 +1191,7 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 		if comm.Welcome != "" {
 			welcomeBadge = "✅"
 		}
-		text := fmt.Sprintf("<b>💣 群组控制台 · %s</b>\n<code>ID: %d</code>\n\n"+
+		text := fmt.Sprintf("<b>💣 蕾塞的群组控制台 · %s</b>\n<code>ID: %d</code>\n\n"+
 			"• 入群验证：<b>%s</b> · 门外审批：<b>%s</b>\n"+
 			"• 超强防广告：<b>%s</b> · 内容锁(转/媒/链)：<b>%s/%s/%s</b>\n"+
 			"• 反垃圾：外链 <b>%s</b> · 矩阵 <b>%s</b> · 外语 <b>%s</b> · Bio <b>%s</b>\n"+
@@ -1203,10 +1206,10 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 		rows := [][]telego.InlineKeyboardButton{
 			{btn(todoBtn, "todo"), btn("🩺 权限自检", "selfcheck")},
 			{btn("🔐 入群验证", "verify"), btn("🔒 防广告与内容锁", "guard")},
-			{btn("🛡️ 反垃圾治理", "spam"), btn("🧾 黑名单融合", "blacklist")},
-			{btn("🚨 Anti-Raid 防爆", "antiraid"), btn("🖼️ 图片识别", "imgscan")},
-			{btn("🪪 资料防护", "profile"), btn("🌐 跨群联邦", "federation")},
-			{btn("📊 数据统计", "stats"), btn("💬 欢迎语/群规/日志", "content")},
+			{btn("🛡️ 反垃圾治理", "spam"), btn("🧾 黑名单防线", "blacklist")},
+			{btn("🚨 防爆群警戒", "antiraid"), btn("🖼️ 图片排雷", "imgscan")},
+			{btn("🪪 资料安检", "profile"), btn("🌐 跨群联邦", "federation")},
+			{btn("📊 值班账本", "stats"), btn("💬 欢迎语/群规/日志", "content")},
 			{btn("🔄 刷新状态", "home"), {Text: "⬅️ 切换群组", CallbackData: "pm:groups:0"}},
 			{{Text: "🗑️ 关闭面板", CallbackData: "pm:close"}},
 		}
@@ -1390,7 +1393,7 @@ func (s *Service) applyPanelAction(ctx context.Context, gid, actor int64, member
 					telego.InlineKeyboardButton{Text: "↩️ 撤销批次", CallbackData: fmt.Sprintf("pm:g:%d:set:raidundo:%s", gid, batchID)},
 				),
 			})
-			return "antiraid", "已发送 Dry-Run 预览卡片。", nil
+			return "antiraid", "已把 Dry-Run 预览发你私聊了，确认无误再动手。", nil
 		default:
 			return "antiraid", "", nil
 		}
@@ -1409,14 +1412,14 @@ func (s *Service) applyPanelAction(ctx context.Context, gid, actor int64, member
 			return "antiraid", "", err
 		}
 		n := s.executeRaidCleanup(ctx, gid, actor, val, "kick", cands)
-		return "antiraid", fmt.Sprintf("已执行批量清理，处置 %d 人（批次 %s 可一键撤销）。", n, val), nil
+		return "antiraid", fmt.Sprintf("💣 已清理 %d 人（批次 %s，随时可一键撤销）。", n, val), nil
 
 	case "raidundo":
 		if !canDecide(member) {
 			return "antiraid", "需要本群「限制成员」管理员权限。", nil
 		}
 		n := s.undoRaidBatch(ctx, gid, actor, val)
-		return "antiraid", fmt.Sprintf("已撤销批次 %s（共解除 %d 人）。", val, n), nil
+		return "antiraid", fmt.Sprintf("💣 已撤销批次 %s，解除 %d 人。", val, n), nil
 
 	case "img":
 		if !canDecide(member) {

@@ -15,9 +15,9 @@ import (
 
 func approvalNotice(c storage.Case) string {
 	if c.Kind == "mute" {
-		return "申诉已通过，已恢复发言并清零违规和刷屏计数。"
+		return "💣 误伤了，抱歉。已经撤销禁言、恢复发言，违规和刷屏计数也一并清零。"
 	}
-	return "申诉已通过，已解除封禁并清零违规和刷屏计数。"
+	return "💣 误伤了，抱歉。已经撤销封禁，违规和刷屏计数也一并清零。"
 }
 
 func (s *Service) observeOwnSanction(ctx context.Context, event *telego.ChatMemberUpdated) error {
@@ -38,7 +38,7 @@ func (s *Service) observeOwnSanction(ctx context.Context, event *telego.ChatMemb
 		if err := s.Store.Decide(ctx, c, c.Actor, true, approvalNotice(c)); err != nil {
 			return err
 		}
-		s.updatePenaltyCards(ctx, c.ID, fmt.Sprintf("✅ %s 的申诉已通过，处罚已解除。", c.Name))
+		s.updatePenaltyCards(ctx, c.ID, fmt.Sprintf("💣 误伤了，抱歉。%s 的申诉已通过，处罚已撤销。", c.Name))
 		return nil
 	}
 	return nil
@@ -125,7 +125,7 @@ func (s *Service) notifyAdminsOfSanction(ctx context.Context, c storage.Case, sn
 	if g, gErr := s.Store.Group(ctx, c.Group); gErr == nil {
 		groupName = groupDisplayName(g.Name, c.Group)
 	}
-	text := fmt.Sprintf("🔔 处罚通知 · %s\n• 成员：%s（%d）\n• 处置：%s\n• 原因：%s",
+	text := fmt.Sprintf("💣 处罚通知 · %s\n• 成员：%s（%d）\n• 处置：%s\n• 原因：%s",
 		groupName, c.Name, c.User, penaltyNotice(c), c.Reason)
 	if strings.TrimSpace(snippet) != "" {
 		text += "\n• 原消息：" + snippet
@@ -158,7 +158,7 @@ func (s *Service) notifyAdminsOfDelete(ctx context.Context, group, user int64, n
 	if g, gErr := s.Store.Group(ctx, group); gErr == nil {
 		groupName = groupDisplayName(g.Name, group)
 	}
-	text := fmt.Sprintf("🗑️ 删消息通知 · %s\n• 成员：%s（%d）\n• 原因：%s%s",
+	text := fmt.Sprintf("💣 已删消息 · %s\n• 成员：%s（%d）\n• 原因：%s%s",
 		groupName, name, user, reason, warnTag)
 	if strings.TrimSpace(snippet) != "" {
 		text += "\n• 原消息：" + snippet
@@ -264,9 +264,9 @@ func (s *Service) releaseCase(ctx context.Context, c storage.Case, state, reason
 		if c.Kind == "ban" {
 			s.syncFederationUnban(final, c.Group, c.User)
 		}
-		s.updatePenaltyCards(final, c.ID, fmt.Sprintf("✅ %s 的处罚已被管理员撤销。", c.Name))
+		s.updatePenaltyCards(final, c.ID, fmt.Sprintf("💣 %s 的处罚已由管理员撤销，误伤的话抱歉啦。", c.Name))
 	case "expired":
-		s.updatePenaltyCards(final, c.ID, fmt.Sprintf("⏱ %s 的临时处罚已到期解除。", c.Name))
+		s.updatePenaltyCards(final, c.ID, fmt.Sprintf("💣 %s 的临时处罚已到期，恢复正常。", c.Name))
 	}
 	return "已解除对应处罚。", nil
 }

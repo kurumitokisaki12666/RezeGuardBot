@@ -117,8 +117,8 @@ func (s *Service) checkBudgetCooldown(ctx context.Context, group, user int64, na
 	_, _ = s.Store.Penalize(ctx, storage.Case{
 		Group: group, User: user, Created: now, Until: now + 60,
 		Source: fmt.Sprintf("vbudget:%d:%d", user, joined), Kind: "ban", Name: name,
-		Reason: "24 小时内验证失败次数达上限，冷却期自动移出",
-	}, 0, fmt.Sprintf("💣 %s 在 24 小时内验证失败次数已达上限，已自动移出并冷却 24 小时。", name))
+		Reason: "24 小时内验证失败达上限，已移出并冷却 24 小时",
+	}, 0, fmt.Sprintf("💣 %s 24 小时内验证失败太多次了，先移出群冷静 24 小时。", name))
 	return true, nil
 }
 
@@ -135,7 +135,7 @@ func (s *Service) handleDynamicGridCallback(ctx context.Context, q *telego.Callb
 	}
 	if !found {
 		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-			CallbackQueryID: q.ID, Text: "验证按钮已失效或已更换，请查看最新题目。", ShowAlert: true,
+			CallbackQueryID: q.ID, Text: "这个验证按钮已失效，请看最新那张动态图。", ShowAlert: true,
 		})
 	}
 	if q.From.ID != payload.UserID {
@@ -223,9 +223,9 @@ func (s *Service) handleDynamicGridCallback(ctx context.Context, q *telego.Callb
 	}
 	_, budgetExhausted, _ := s.Store.IncrementVerifyBudget(ctx, v.Group, v.User, time.Now().Unix(), budgetLimit)
 
-	reason := "选择错误"
+	reason := "不对哦"
 	if isRush {
-		reason = fmt.Sprintf("点击过快（<%dms 防抢点触发）", minClickMs)
+		reason = fmt.Sprintf("点太快触发防抢点（<%dms）", minClickMs)
 		s.recordStat(ctx, v.Group, "verify_rush")
 		_ = s.Store.AuditAction(ctx, v.Group, v.User, "GO_VERIFY_RUSH", reason)
 	}
@@ -235,14 +235,14 @@ func (s *Service) handleDynamicGridCallback(ctx context.Context, q *telego.Callb
 		_ = s.API.UnbanChatMember(ctx, &telego.UnbanChatMemberParams{ChatID: chat(v.Group), UserID: v.User, OnlyIfBanned: true})
 		final, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
 		defer cancel()
-		penReason := fmt.Sprintf("动态图验证失败（%s，%d/%d）", reason, nextAttempts, maxAttempts)
+		penReason := fmt.Sprintf("动态图验证未通过（%s，%d/%d）", reason, nextAttempts, maxAttempts)
 		if budgetExhausted {
 			penReason = "24 小时内验证失败达上限，已移出并冷却 24 小时"
 		}
 		penalized, pErr := s.Store.Penalize(final, storage.Case{
 			Group: v.Group, User: v.User, Created: time.Now().Unix(), Until: time.Now().Unix() + 60,
 			Source: fmt.Sprintf("verify:%d", v.ID), Kind: "ban", Name: v.Name, Reason: penReason,
-		}, v.ID, fmt.Sprintf("💣 %s %s。觉得误伤可点击下方申诉。", v.Name, penReason))
+		}, v.ID, fmt.Sprintf("💣 %s %s。觉得蕾塞误伤了，点下面「申诉」告诉我。", v.Name, penReason))
 		if pErr == nil {
 			s.notifyAdminsOfSanction(final, penalized, "")
 		}
@@ -254,7 +254,7 @@ func (s *Service) handleDynamicGridCallback(ctx context.Context, q *telego.Callb
 			_ = s.API.DeleteMessage(ctx, &telego.DeleteMessageParams{ChatID: chat(v.Group), MessageID: v.Entry})
 		}
 		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-			CallbackQueryID: q.ID, Text: reason + "，验证失败次数已达上限。", ShowAlert: true,
+			CallbackQueryID: q.ID, Text: reason + "，这次验证机会用完了。", ShowAlert: true,
 		})
 	}
 
@@ -266,14 +266,14 @@ func (s *Service) handleDynamicGridCallback(ctx context.Context, q *telego.Callb
 	if remaining < 1 {
 		remaining = 1
 	}
-	caption := fmt.Sprintf("💣 %s，%s！已更换新动态验证码（剩余 %d/%d 次机会，约 %d 秒）\n请看清 6 位彩色字符后点选正确选项：",
+	caption := fmt.Sprintf("💣 %s，%s，再看清一点（剩余 %d/%d 次机会，约 %d 秒）\n认准 6 位彩色字符后再点：",
 		v.Name, reason, maxAttempts-nextAttempts, maxAttempts, remaining)
 	msg, sentAtMs, sErr := s.sendDynamicChallenge(ctx, v, origin, caption, origin == v.Group)
 	if sErr == nil && msg != nil {
 		_ = s.Store.RecordVerifyAttempt(ctx, v.ID, nextAttempts, sentAtMs, msg.MessageID)
 	}
 	return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-		CallbackQueryID: q.ID, Text: reason + "，已更换新题目，请重新作答。", ShowAlert: true,
+		CallbackQueryID: q.ID, Text: reason + "，已换上新动态图，再看清一点，机会不多了。", ShowAlert: true,
 	})
 }
 

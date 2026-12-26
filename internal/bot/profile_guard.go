@@ -40,12 +40,12 @@ func (s *Service) checkProfileGuard(ctx context.Context, group int64, user teleg
 	if cfg.CheckName {
 		fullName := strings.TrimSpace(user.FirstName + " " + user.LastName)
 		if matched, reason := detectProfileTextAd(fullName); matched {
-			return profileVerdict{Hit: true, Action: cfg.Action, Reason: "资料昵称违规：" + reason}
+			return profileVerdict{Hit: true, Action: cfg.Action, Reason: "昵称里藏了引线：" + reason}
 		}
 	}
 	if cfg.CheckUsername && user.Username != "" {
 		if matched, reason := detectProfileTextAd("@" + user.Username); matched {
-			return profileVerdict{Hit: true, Action: cfg.Action, Reason: "资料用户名违规：" + reason}
+			return profileVerdict{Hit: true, Action: cfg.Action, Reason: "用户名里藏了引线：" + reason}
 		}
 	}
 	if cfg.CheckBio && s.API != nil {
@@ -61,20 +61,20 @@ func (s *Service) checkProfileGuard(ctx context.Context, group int64, user teleg
 			cancel()
 			if cErr == nil && chatInfo != nil && chatInfo.Bio != "" {
 				if matched, reason := detectProfileTextAd(chatInfo.Bio); matched {
-					return profileVerdict{Hit: true, Action: cfg.Action, Reason: "资料简介违规：" + reason}
+					return profileVerdict{Hit: true, Action: cfg.Action, Reason: "简介里藏了引线：" + reason}
 				}
 				if act, rsn, aErr := s.Store.AdMatch(ctx, group, chatInfo.Bio, true); aErr == nil && act != "" {
 					if rsn == "" {
-						rsn = "简介黑名单命中"
+						rsn = "命中简介黑名单"
 					}
-					return profileVerdict{Hit: true, Action: cfg.Action, Reason: "资料简介违规：" + rsn}
+					return profileVerdict{Hit: true, Action: cfg.Action, Reason: "简介里藏了引线：" + rsn}
 				}
 			}
 		}
 	}
 	if cfg.CheckAvatar && s.API != nil {
 		if hit, reason := s.checkAvatarZeroCost(ctx, group, user.ID); hit {
-			return profileVerdict{Hit: true, Action: cfg.Action, Reason: "资料头像违规：" + reason}
+			return profileVerdict{Hit: true, Action: cfg.Action, Reason: "头像里藏了引线：" + reason}
 		}
 	}
 	return profileVerdict{}
@@ -114,7 +114,7 @@ func (s *Service) checkAvatarZeroCost(ctx context.Context, group, userID int64) 
 				entries = append(entries, imgscan.PHashEntry{ID: k.ID, GroupID: k.GroupID, AlgoVer: k.AlgoVer, Hash: k.PHashU64})
 			}
 			if level, _, dist := imgscan.MatchPHash(h, entries); level == imgscan.PHashHit {
-				return true, fmt.Sprintf("黑灰产头像指纹命中 (pHash=%d)", dist)
+				return true, fmt.Sprintf("黑灰产头像指纹命中（pHash=%d）", dist)
 			}
 		}
 	}

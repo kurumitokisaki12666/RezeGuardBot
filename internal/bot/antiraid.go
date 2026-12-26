@@ -81,7 +81,7 @@ func (s *Service) notifyAdminsRaidAggregated(ctx context.Context, group int64, i
 	if !shouldSend && !isNew {
 		return
 	}
-	text := fmt.Sprintf("🚨 Anti-Raid 防护告警 · 群 %d\n• 触发类型：%s\n• 累计影响：%d 人\n• 自动恢复：%s",
+	text := fmt.Sprintf("💣 闻到火药味了——短时间内涌入太多人，蕾塞先把门关上。\n\n• 群组：%d\n• 触发类型：%s\n• 累计影响：%d 人\n• 自动恢复：%s",
 		group, inc.TriggerType, inc.Affected, time.Unix(inc.EndsAt, 0).UTC().Format("15:04:05 UTC"))
 	if msgID > 0 && chatID != 0 {
 		_, _ = s.API.EditMessageText(ctx, &telego.EditMessageTextParams{
@@ -157,7 +157,7 @@ func (s *Service) executeRaidCleanup(ctx context.Context, group, actor int64, ba
 		sc := storage.Case{
 			Group: group, User: c.UserID, Created: now, Until: until,
 			Source: fmt.Sprintf("raidbatch:%s:%d", batchID, c.UserID),
-			Kind: kind, Name: c.FirstName, Reason: "Anti-Raid 事后批量清理 " + batchID,
+			Kind: kind, Name: c.FirstName, Reason: "Anti-Raid 事后批量清理（批次 " + batchID + "）",
 		}
 		if err := s.applySanction(ctx, sc); err == nil {
 			if action == "kick" {

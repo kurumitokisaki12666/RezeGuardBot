@@ -193,7 +193,7 @@ func (s *Service) advanceEntry(ctx context.Context, e storage.Entry, now int64) 
 			reason = "多源黑名单高置信命中"
 		}
 		_ = s.Store.AuditAction(ctx, e.Group, e.User, "GO_ENTRY_BLACKLIST_DENY", reason)
-		_ = s.sendText(ctx, e.DM, fmt.Sprintf("抱歉，你的入群申请被黑名单策略拦截（%s）。如有误判请联系群管理员人工审批。", reason))
+		_ = s.sendText(ctx, e.DM, fmt.Sprintf("💣 抱歉，这次没法让你直接进群（%s）。如果是误伤，联系群管理员人工复核就好。", reason))
 		return s.Store.SetEntry(ctx, e, "denied", now, 0)
 	}
 	ch, err := s.CaptchaPool.Acquire(ctx)
@@ -212,7 +212,7 @@ func (s *Service) advanceEntry(ctx context.Context, e storage.Entry, now int64) 
 	sent, err := s.API.SendAnimation(ctx, &telego.SendAnimationParams{
 		ChatID:      chat(e.DM),
 		Animation:   telegoutil.FileFromBytes(ch.GIF, "verify.gif"),
-		Caption:     fmt.Sprintf("💣 入群审批验证 · 群 %d\n请看清动态图中的 6 位彩色字符，点选正确选项：", e.Group),
+		Caption:     fmt.Sprintf("💣 入群审批 · 群 %d\n先过了蕾塞这一关吧——看清动态图里的 6 位彩色字符，点选正确选项：", e.Group),
 		ReplyMarkup: markup,
 	})
 	if err != nil || sent == nil || sent.MessageID == 0 {
