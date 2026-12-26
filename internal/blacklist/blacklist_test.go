@@ -269,3 +269,30 @@ func TestFusionWhitelistTiersTimeoutAndCacheInvalidation(t *testing.T) {
 		t.Fatalf("timeout must fail open, got %+v", timeoutResp)
 	}
 }
+
+func TestLOLSEmptyBanlistAndLinearMerge(t *testing.T) {
+	p := NewLOLSProvider("", nil, nil)
+	p.ReplaceSnapshots(nil, []int64{999})
+	if res := p.Check(context.Background(), 999); res.Level != LevelHigh {
+		t.Fatalf("scammer must still hit High even when banlist empty, got %+v", res)
+	}
+	if res := p.Check(context.Background(), 123); res.Level != LevelUnknown {
+		t.Fatalf("non-scammer must return LevelUnknown when banlist not loaded, got %+v", res)
+	}
+
+	base := []int64{10, 20, 30, 40}
+	same := MergeSortedIDs(base, []int64{20, 40})
+	if &same[0] != &base[0] {
+		t.Fatal("expected zero-alloc return when delta adds no new IDs")
+	}
+	merged := MergeSortedIDs(base, []int64{35, 5, 20, 50, -1, 0, 35})
+	want := []int64{5, 10, 20, 30, 35, 40, 50}
+	if len(merged) != len(want) {
+		t.Fatalf("merged=%v want=%v", merged, want)
+	}
+	for i := range want {
+		if merged[i] != want[i] {
+			t.Fatalf("merged[%d]=%d want=%d (%v)", i, merged[i], want[i], merged)
+		}
+	}
+}

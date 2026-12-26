@@ -205,7 +205,7 @@ func TestChineseAntiObfuscationAndFalsePositiveSafety(t *testing.T) {
 
 	safeChatSamples := []string{
 		"@alice 京东优惠券还有吗",
-		"@kurumi 什么时候发群福利",
+		"@alice 什么时候发群福利",
 		"@bob 我昨晚提现还没到账",
 		"@charlie 租房押金退了吗",
 		"你有支付宝吗？转你50块早饭钱",
@@ -226,7 +226,7 @@ func TestForeignScriptRelaxationAndSpamDetection(t *testing.T) {
 	safeRussian := []string{
 		"Привет, как дела?",
 		"Спасибо большое, я сама это сделала 😅",
-		"@kurumi Сегодня телеграм опять обновился, почти каждый день обновления",
+		"@alice Сегодня телеграм опять обновился, почти каждый день обновления",
 	}
 	for _, s := range safeRussian {
 		msg := &telego.Message{Text: s}

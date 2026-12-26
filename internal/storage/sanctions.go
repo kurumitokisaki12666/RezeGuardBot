@@ -29,6 +29,22 @@ func (m MySQL) ReserveSanction(ctx context.Context, c Case) (Case, error) {
 func (m MySQL) CurrentSanction(ctx context.Context, group, user int64) (Case, error) {
 	return readCase(m.DB.QueryRowContext(ctx, "SELECT "+caseFields+" FROM reze_case WHERE group_id=? AND user_id=? ORDER BY id DESC LIMIT 1", group, user))
 }
+func (m MySQL) CasesBySourcePrefix(ctx context.Context, group int64, prefix string) ([]Case, error) {
+	rows, err := m.DB.QueryContext(ctx, "SELECT "+caseFields+" FROM reze_case WHERE group_id=? AND source_key LIKE ? ORDER BY id DESC LIMIT 500", group, prefix+"%")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []Case
+	for rows.Next() {
+		c, err := readCase(rows)
+		if err != nil {
+			return nil, err
+		}
+		list = append(list, c)
+	}
+	return list, rows.Err()
+}
 func (m MySQL) ConfirmSanction(ctx context.Context, c Case, notice string) error {
 	tx, err := m.DB.BeginTx(ctx, nil)
 	if err != nil {

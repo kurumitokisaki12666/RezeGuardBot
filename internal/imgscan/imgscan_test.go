@@ -136,4 +136,12 @@ func TestVLMDownscaleQuotaFailOpenAndCacheInvalidation(t *testing.T) {
 	if _, hit := LookupCache(context.Background(), cache, "uniq123"); hit {
 		t.Fatal("expected cache invalidated after undo")
 	}
+
+	SaveCaseUniqueID(context.Background(), cache, 42, "uniq42")
+	if got := PopCaseUniqueID(context.Background(), cache, 42); got != "uniq42" {
+		t.Fatalf("expected uniq42, got %q", got)
+	}
+	if got := PopCaseUniqueID(context.Background(), cache, 42); got != "" {
+		t.Fatalf("expected empty after pop, got %q", got)
+	}
 }

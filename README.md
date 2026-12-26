@@ -5,101 +5,108 @@
 
 **面向 Telegram 群组的 Go 群管与反垃圾机器人**
 
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE) ![Go](https://img.shields.io/badge/Go-00ADD8) [![Release](https://img.shields.io/github/v/release/kurumiZafkiel12/RezeGuardBot)](https://github.com/kurumiZafkiel12/RezeGuardBot/releases)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE) ![Go](https://img.shields.io/badge/Go-1.27.4-00ADD8) [![Release](https://img.shields.io/github/v/release/kurumitokisaki12666/RezeGuardBot)](https://github.com/kurumitokisaki12666/RezeGuardBot/releases)
 </div>
 
-RezeGuardBot 是一个用 Go 编写、基于 [telego](https://github.com/mymmrac/telego) 的 Telegram 群组管理与反垃圾机器人。它把入群验证、中文黑灰产广告拦截、内容锁、夜间静默、处罚申诉和私聊可视化管理面板做成一套完整闭环：广告号进群先过验证，混进来发广告会被自动删消息、记警告、禁言乃至封禁；误判了管理员能在私聊里一键撤销，成员也能走申诉流程。（项目名 Reze 取自《电锯人》的蕾塞。）
+RezeGuardBot 是一个用 Go 编写、基于 [telego](https://github.com/mymmrac/telego) 的 Telegram 群组管理与反垃圾机器人。覆盖多源黑名单融合、六字符彩色动态图九宫格验证、双窗口 Anti-Raid 防爆群、中文反混淆广告拦截、纯 Go 图片二维码/感知哈希识别（含可选外部 VLM OCR）、编辑消息复检、资料层防护、跨群联邦封禁闭环与数据统计看板。（项目名 Reze 取自《电锯人》的蕾塞。）
 
-本项目由早期的 Java 版重写为 Go 版，兼容已有 MySQL 8 群配置与审计表、旧临时封禁和现有配置，老群迁移过来不用推倒重来。
+本项目继续沿用 MySQL 8 + Redis + Docker Compose 架构增量演进，兼容存量群配置、审计表与历史处罚数据。
 
-## 功能
+## 核心功能
 
-### 入群验证
+### 1. 多源黑名单融合（Phase 1）
 
-新成员入群先临时禁言，验证通过自动解禁，可在私聊面板里按群选择验证方式：
+- **CAS Fail-Open 与熔断**：按 `cas.chat/api` 规范通过 `Authorization: Bearer <key>` 鉴权，单次超时 `1.5s`，连续失败 `5` 次触发 `60s` 熔断并返回 `UNKNOWN` 降级放行进入验证，绝不卡死真人。
+- **LOLS 本地快照（免密钥）**：后台拉取并持久化全量/每小时增量 `banlist` 与 `scammers` 快照，采用排序 `[]int64` 二分查找与 O(N+M) 增量合并（避免全量 ID 占用 Redis 内存）；下载失败保留上一份有效快照。
+- **GKY 可选源**：默认关闭，内置 `≤3 req/s` 限流与 Fail-Open 兜底。
+- **白名单优先与分档决策**：白名单/申诉豁免（优先级 0）压倒一切黑名单；本地生效中的 `globalban`、CAS 确诊、LOLS `scammers` 或 ≥2 源命中判高置信直接拦截；单源 LOLS `banlist` 或 GKY 命中判中置信（升级为严苛动态九宫格或仅记审计）。
+- **误杀申诉闭环**：撤销或申诉通过自动写入 `blacklist_whitelist` 并清除 Redis 阳性缓存。
 
-- **算术 / 渐进表情 / 关注频道**：90 秒窗口，超时转为永久禁言并附「🛡️ 申诉」按钮；发题失败自动回滚解禁，不会误伤真人。
-- **高防图片验证（`highDefense`）**：验证码图片下直接点选 6 位数字答案（6 个选项、3 次容错），入群起 120 秒严格计时，未完成自动封禁并附申诉入口。
-- **私聊按钮验证（`privateButton`）**：优先私聊推送一键验证按钮，群内零消息；成员没启动过 Bot 时，群内只发一条仅本人有效的跳转按钮，通过或超时自动清理。
-- **私聊跳转验证**：算术、表情、关注频道、混合随机都可以转移到私聊作答，群里只留一条跳转按钮，不刷屏。
-- **混合验证**：多选验证方式池，新成员入群随机抽一种出题。
-- **手动复核 `/reverify`**：对可疑潜伏广告号单独发起二次验证，期间禁言，24 小时未完成自动移出群组（不永封）。即使本群没开自动入群验证也能独立使用。
-- **管理员直接通过**：所有验证卡片底部都有「👮 管理员直接通过」按钮，门外入群申请也能在私聊待办中心一键批准。
-- 私聊 `/preview` 可先体验算术、表情、关注频道和高防图片四种验证长什么样。
+### 2. 统一动态图验证（Phase 2）
 
-### 反广告与反垃圾
+新成员入群与门外审批统一收口为唯一验证方式——**「六字符彩色动态 GIF + 3×3 九宫格整串选项」**（已移除旧算术/表情/关注频道/私聊按钮/高防静态图/混合随机模式）：
 
-- **中文黑灰产反混淆引擎**：多层归一化剥离零宽字符、组合删除线与穿插标点，折叠繁简与形近字（如 `曰入→日入`），还原谐音与偏旁拆字（如 `吱富宝/zfb→支付宝`、`薇信→微信`、`支亻寸宝`），并识别「日入伍仟」式收益承诺句式、「有支付宝/银行卡就能做」式账号变现诱导和收租实名号黑产。内置高危广告词库 60+ 条。
-- **低误杀的外链策略**：普通官网、论坛、文档、博客正常放行，只精准拦截 Telegram 拉人链、短链跳转、裸 IP、高危垃圾后缀和带引流/返利词的外链；常见技术与官方域名内置白名单。需要严格禁全部外链时，可在内容锁里单独开启。
-- **多形态拦截**：密集自定义表情、内联 Bot（`via_bot`）、外链按钮、跨群引用、Story 分享、矩阵重复广告、语种策略等都有对应判定，且都要求与引流意图组合命中才处罚，日常聊天、@好友闲聊、外语短句交流不会被误伤。
-- **处罚阶梯**：仅删消息 → 删+记警告 → 删+禁言 1 小时 → 删+封禁，可按群配置；警告累计满阈值自动执行处罚。自动删消息会发一条 15 秒自毁提示说明命中原因，不再静默删。
-- **规则试跑**：私聊粘贴样本文字，零副作用查看命中的全部规则与拟执行动作，调规则前先演练。
+- **动态防截图**：纯 Go 生成 6 字符彩色多帧动态 GIF（位移、噪点、干扰线、时序遮挡），预生成验证码池（默认池深 `100`）避免爆群打满 CPU。
+- **选项防猜与防抢点**：9 选项两两汉明距离 ≥ 2 并打散首尾字符；`callback_data` 为 17 字节随机令牌，先 Peek 校验本人身份再原子消费防重放；默认防抢点 `600ms`（严苛档 `1000ms`）、最多 `2` 次尝试（可配 `1–3` 次），答错立即换图换选项。
+- **24h 持久化验证预算**：单用户单群 24h 内累计失败达上限（默认 `6` 次）后踢出并冷却 24 小时，重启不失效。
+- **出题位置与兜底**：支持群内出题（默认超时 `120s`）或私聊跳转出题（默认超时 `180s`）；保留「👮 管理员直接通过」与「🛡️ 申诉」入口。
+- **手动复核 `/reverify`**：对可疑潜伏广告号发起 24 小时二次验证，期间禁言、超时自动移出。
 
-### 群管理
+### 3. Anti-Raid 双窗口防爆群（Phase 3）
 
-- **成员执法**：`/mute`、`/ban`、`/tempban`、`/unmute`、`/unban`、`/kick`、`/info`，回复目标消息或指定用户 ID 即可，时长接受分钟数或 `30m`、`2h`、`1d`；支持 @ 成员列表点选定位无用户名成员。
-- **警告阶梯**：`/warn`、`/unwarn`、`/warns`，处罚确认成功后才清零计数。
-- **发言与内容**：`/lockall`、`/unlockall` 全员禁言与解除，`/slowmode` 慢速模式，`/files`、`/bansticker` 附件与贴纸控制，`/cleanup` 与 `/purge` 清理消息（单次最多 100 条）。
-- **内容锁与新人保护**：禁转发、禁媒体、禁外链等内容锁，以及新人冷启动保护（入群后一段时间内限制媒体）。
-- **夜间静默**：`/nightmode` 按北京时间定时锁群/解锁；手动 `/lockall` 与夜间锁严格区分，夜间调度绝不会误解除管理员的手动禁言。
-- **治理设置**：`/governance` 设置日志频道、域名白名单、链接与矩阵广告策略；`/rule` 管理本地文字规则；`/trust`、`/untrust` 信任名单；`/dryrun` 试运行。
-- **社区功能**：`/community` 配置入群审批、Bio 过滤和欢迎语；`/rules` 群规，`/notes` 资料，`/zombies` 私聊返回待人工复核的注销账号名单。
-- **配置复制**：`/exportcfg` 导出、`/copycfg` 跨群复制配置（单事务原子写入，失败全量回滚）。
+- **突发滑动窗口（Redis ZSET）**：按群规模分档（小群 5 人/60s、中群 10 人/60s、大群 20 人/60s），面板可覆盖 `5–50`。
+- **慢滴渗透检测**：默认 `50 人 / 1h` 且验证失败/超时率 `>= 60%` 触发。
+- **应急态与限速队列**：默认温和动作 `restrict`（静音+严苛验证+私聊跳转），可选 `kick` / `temp_ban 1h`；自动恢复 `30m`（滑动续期上限 `6h`，冷却 `10m`）；管理员告警 45s 聚合编辑同一消息不刷屏；群级限速优先级队列对抗 Telegram `20 msg/min` 上限。
+- **事后批量清理与一键撤销**：先生成 Dry-Run 预览（总数 + 抽样 15 人），自动豁免管理员、白名单及通过验证且有正常发言的老成员，支持按 `batch_id` 跨重启一键撤销。
 
-### 举报、申诉与通知
+### 4. 反广告、编辑复检与图片识别（Phase 4–5）
 
-- 开启 `/reportmode on` 后，成员回复消息发 `/report` 或 `@admin` 即可举报；管理员在私聊待办中心集中裁决积压的申诉与举报。
-- 每次自动禁言/封禁都会私信通知群主与管理员，附被删原消息摘要和「↩️ 撤销此处罚」按钮，误判一眼能看出来、一键能解除；群主也能从日志频道撤销处罚。
-- 成员被处罚后可点「🛡️ 申诉」按钮申诉，裁决结果会同步更新群内处罚提示卡片；成员私聊 `/me` 可查看自己的处罚、到期时间与申诉进度。
+- **中文黑灰产反混淆引擎**：零宽字符/穿插标点剥离、繁简与形近字折叠、谐音与偏旁拆字还原、结构化收益承诺句式识别，内置高危广告词库 60+ 条。
+- **低误杀外链策略**：普通官网、文档、博客与常规 `t.me/<用户名>` 分享默认放行；精准拦截拉人邀请链、短链跳转、裸 IP、高危垃圾后缀及夹带引流/返利意图的外链。
+- **纯 Go 图片广告识别**（`internal/imgscan`）：
+  - **规则版本化缓存**（`file_unique_id` Redis 缓存）。
+  - **全员零成本本地检查**：五区域补扫 QR 解码（`gozxing`）+ 64 位感知哈希 pHash（`goimagehash`，汉明距离 `<= 5` 命中、`6–10` 仅审计；老成员单独 pHash 命中仅删消息记日志不自动封禁）。
+  - **可选外部 VLM OCR**（默认**关闭**，非内置强制 AI 审核）：支持 OpenAI 兼容 Vision API（如 `qwen-vl-ocr` / `gemini-3.1-flash-lite`），缩图至长边 `<= 768px`、低信任/新人门控与单群每日配额（默认 `100`），超限/超时 Fail-Open；无容器内重型 OCR 模型。
+  - 误杀撤销或申诉通过自动删除 `spam_image_hash` 并失效 Redis 缓存（跨重启有效）。
+- **编辑消息全链路复检**：移除编辑消息跳过矩阵重复与重复联系方式检测的盲区（带去重键防重复计数）；编辑替换图片/说明文字同步触发 `imgscan` 与 `ad_detect`。
+- **入群资料层防护**：普通入群与门外审批双入口检查昵称、用户名、Bio（5 分钟 Redis 缓存）与可选头像（默认关闭，仅零成本 QR + pHash，失败静默跳过）；默认动作 `strict_captcha`，撤销或申诉通过自动豁免 30 天。
 
-### 私聊管理面板
+### 5. 跨群联邦与数据统计（Phase 6）
 
-管理员不用在群里敲一串命令：私聊 `/setbot` 直达可视化面板，覆盖「我的管理群组」「群组总览」「入群验证设置」「反垃圾与内容治理」「防广告与内容锁」「欢迎语/群规/日志」等页面，权限实时核验，设置项点按钮、发文字即可完成（随时 `/cancel` 取消）。面板单条防刷屏，打开新面板自动删除旧菜单。启动时还会按私聊、群成员、群管理员三套作用域自动注册 Telegram `/` 命令菜单。
+- **跨群联邦 GlobalBan 闭环**：默认**关闭**；仅在管理员显式绑定同一 `federation_id` 并开启 `sync_ban` / `sync_unban` 的群之间同步封禁与撤销；未绑定群与其他联邦群不受影响，已撤销记录不再拦截。
+- **数据统计看板**：私聊面板「📊 数据统计」支持 `24h / 7d / 30d` 切换，展示入群总数、动态验证通过率/超时率/抢点拦截数、分引擎拦截分布及申诉率/一键撤销率（误杀代理指标）。
 
-另有「🩺 权限与投递自检」，一键核验 Bot 在本群的删消息、限制成员、邀请审批与日志频道发布权限。
+### 6. 群管理、举报申诉与私聊面板
 
-## 使用
-
-把 Bot 拉进群并授予管理员权限（至少需要删消息与限制成员），然后私聊 Bot 发送 `/setbot` 打开管理面板，按群开启需要的验证与反广告功能即可。群内常用命令：
-
-| 类别 | 命令 |
-| --- | --- |
-| 成员执法 | `/mute` `/ban` `/tempban` `/unmute` `/unban` `/kick` `/info` |
-| 警告 | `/warn` `/unwarn` `/warns` |
-| 发言与内容 | `/lockall` `/unlockall` `/slowmode` `/files` `/cleanup` `/purge` `/bansticker` |
-| 验证 | `/verification` `/reverify`（别名 `/verify`）`/preview` |
-| 治理与社区 | `/governance` `/rule` `/community` `/rules` `/notes` `/zombies` `/nightmode` |
-| 举报与配置 | `/reportmode` `/report` `/exportcfg` `/copycfg` `/trust` `/untrust` `/dryrun` |
-| 面板与自查 | `/setbot` `/start` `/help` `/me` |
-
-普通成员误触管理命令会被静默忽略，不刷屏；缺少对应子权限的管理员会收到 15 秒自毁的具体指引。
+- 完整执法命令：`/mute`、`/ban`、`/tempban`、`/unmute`、`/unban`、`/kick`、`/warn`、`/unwarn`、`/warns`、`/lockall`、`/unlockall`、`/slowmode`、`/nightmode`、`/purge`、`/cleanup`、`/files`、`/bansticker`、`/reverify`（别名 `/verify`）、`/governance`、`/rule`、`/community`、`/rules`、`/notes`、`/zombies`、`/trust`、`/untrust`、`/dryrun`、`/exportcfg`、`/copycfg`、`/reportmode`、`/report`、`/info`、`/me`。
+- 私聊 `/setbot` 直达可视化管理面板，涵盖验证、黑名单融合、Anti-Raid、图片识别、资料防护、跨群联邦、数据统计、待办中心、规则试跑与权限自检。
 
 ## 部署
 
-### 构建
+### 环境要求与构建
 
-需要 Go 1.27.4 或更新的兼容版本：
+需要 Go `1.27.4` 或兼容版本（推荐开启 CGO 以支持 `-race` 测试，生产镜像静态编译 `CGO_ENABLED=0` 并以非 root `65532:65532` 运行）：
 
 ```bash
-go test ./...
+go test ./... -race
 go build ./cmd/rezeguardbot
 ./rezeguardbot -version
 ```
 
-支持 Long Polling 与 Webhook 两种接收模式（Webhook 默认监听 `:8080`，可用 `-listen` 修改），也有 Docker 单进程镜像与 Compose 部署。VPS 上可用 `scripts/upgrade.sh` 安全升级（支持 `main` 或精确 SHA，自动备份配置/MySQL/Redis，升级前执行 `-check` 预检）。
+Docker Compose 部署支持 `scripts/upgrade.sh` 升级脚本（按 digest 固定镜像、自动备份、`-check` 预检、仅重建 Bot 服务）。
 
-### 配置
+### 主要环境变量
 
-- `-config` 指定配置文件（兼容旧格式 `config.json`），默认读取当前目录，也可用环境变量 `REZE_CONFIG`；Webhook 密钥从旧配置或 `REZE_WEBHOOK_SECRET` 读取。
-- MySQL 连接读取 `REZE_MYSQL_DSN`，或沿用旧 Java 版的 `SPRING_DATASOURCE_*`。Go 版会在已有库上增加所需表及迁移标记；隔离空库可导入 `config/bot.sql`，已有库沿用原库及数据卷。
-- Redis 默认连接 `redis:6379`，可用 `REZE_REDIS_URL` 指定；入群审批（CAS）使用 `REZE_CAS_API_KEY`。
-- `-check` 可在正式启动前检查配置与存储连通性。
-- Compose 保留原容器服务名、MySQL 与 Redis 数据卷名及宿主配置路径；从 Java 版切换时让 Go 与 Java 分时使用同一个 Bot，仅重建 Bot 服务。MySQL 凭据由部署方通过环境变量注入。
-- `scripts/go-smoke.py` 可用隔离 MySQL、Redis 和模拟 Telegram/CAS 验收两种接收模式，参数见 `--help`（烟测会新建测试数据库）。
+| 变量 | 说明 | 默认值 |
+| --- | --- | --- |
+| `REZE_CONFIG` | 配置文件路径（默认 `config.json`） | `config.json` |
+| `REZE_MYSQL_DSN` | MySQL 连接串（或沿用 `SPRING_DATASOURCE_*`） | — |
+| `REZE_REDIS_URL` | Redis 连接地址 | `redis:6379` |
+| `REZE_WEBHOOK_SECRET` | Webhook 密钥（可选） | — |
+| `REZE_CAS_API_KEY` | CAS 反垃圾 API Key（使用 `Authorization: Bearer`） | 空（不启用 CAS） |
+| `REZE_LOLS_ENABLED` | 是否启用免密钥 LOLS 本地快照 | `true` |
+| `REZE_LOLS_DATA_DIR` | LOLS 快照落盘目录 | `/app/data/lols` |
+| `REZE_GKY_ENABLED` | 是否启用 GKY 可选源 | `false` |
+| `REZE_GKY_URL` | GKY 端点覆盖（可选） | — |
+| `REZE_VLM_API_URL` | 可选 OpenAI 兼容 Vision API 地址 | 空（关闭 VLM） |
+| `REZE_VLM_API_KEY` | 可选 Vision API Key | 空 |
+| `REZE_VLM_MODEL` | 可选 Vision 模型名 | 空 |
+| `REZE_VLM_DAILY_QUOTA` | 全局每日 VLM 调用上限 | — |
+
+### 升级与回滚说明
+
+- 升级前务必执行 `mysqldump --single-transaction --routines --triggers` 全库备份并校验非空，同时备份 `.env` 与 `docker-compose.yml`。
+- `group_advanced_guard.hybrid_modes` 列自 `v0.3.2` 起已废弃（不再读写新模式），为保持向后兼容回滚在 `v0.3.7` 中**未执行 `DROP`**。
+- 若需从 `v0.3.2+` 回退到 `<= v0.3.1` 旧镜像，旧代码不认识 `'dynamic_grid'`，请**先**用备份表 `reze_migration_backup_v032` 还原 `groupinfo.captchaMode` 再启动旧镜像：
+  ```sql
+  UPDATE groupinfo g
+  JOIN reze_migration_backup_v032 b ON b.group_id COLLATE utf8mb4_bin = g.groupId COLLATE utf8mb4_bin
+  SET g.captchaMode = b.old_captcha_mode;
+  ```
 
 ## 更新日志
 
-每个版本的详细变更见 [CHANGELOG.md](CHANGELOG.md) 与 [Releases](https://github.com/kurumiZafkiel12/RezeGuardBot/releases)。
+详见 [CHANGELOG.md](CHANGELOG.md) 与 [Releases](https://github.com/kurumitokisaki12666/RezeGuardBot/releases)。
 
 ## 许可证
 

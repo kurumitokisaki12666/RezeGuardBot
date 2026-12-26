@@ -177,6 +177,10 @@ func (s *Service) executeRaidCleanup(ctx context.Context, group, actor int64, ba
 	return done
 }
 
+type sourcePrefixFinder interface {
+	CasesBySourcePrefix(context.Context, int64, string) ([]storage.Case, error)
+}
+
 func (s *Service) undoRaidBatch(ctx context.Context, group, actor int64, batchID string) int {
 	raidUndoMu.Lock()
 	batch, ok := raidUndoStore[batchID]
@@ -185,7 +189,23 @@ func (s *Service) undoRaidBatch(ctx context.Context, group, actor int64, batchID
 	}
 	raidUndoMu.Unlock()
 	if !ok || batch.group != group {
-		return 0
+		finder, hasDB := s.Store.(sourcePrefixFinder)
+		if !hasDB {
+			return 0
+		}
+		cases, err := finder.CasesBySourcePrefix(ctx, group, "raidbatch:"+batchID+":")
+		if err != nil || len(cases) == 0 {
+			return 0
+		}
+		batch = raidBatchUndo{group: group}
+		seen := make(map[int64]bool, len(cases))
+		for _, c := range cases {
+			batch.caseIDs = append(batch.caseIDs, c.ID)
+			if !seen[c.User] {
+				seen[c.User] = true
+				batch.userIDs = append(batch.userIDs, c.User)
+			}
+		}
 	}
 	reverted := 0
 	for _, uid := range batch.userIDs {

@@ -66,3 +66,30 @@ func InvalidateCache(ctx context.Context, c Cache, fileUniqueID string) {
 	}
 	_ = c.Del(ctx, CacheKey(fileUniqueID))
 }
+
+func caseUniqueIDKey(caseID int64) string {
+	return fmt.Sprintf("reze:imgscan:case:%d", caseID)
+}
+
+// SaveCaseUniqueID persists caseID -> file_unique_id for 30 days so admin undo
+// can still invalidate Redis positive caches after a container restart.
+func SaveCaseUniqueID(ctx context.Context, c Cache, caseID int64, fileUniqueID string) {
+	if c == nil || caseID <= 0 || fileUniqueID == "" {
+		return
+	}
+	_ = c.Set(ctx, caseUniqueIDKey(caseID), fileUniqueID, 30*24*time.Hour)
+}
+
+// PopCaseUniqueID fetches and deletes the persisted file_unique_id for a sanction case.
+func PopCaseUniqueID(ctx context.Context, c Cache, caseID int64) string {
+	if c == nil || caseID <= 0 {
+		return ""
+	}
+	k := caseUniqueIDKey(caseID)
+	uid, ok, err := c.Get(ctx, k)
+	if err != nil || !ok {
+		return ""
+	}
+	_ = c.Del(ctx, k)
+	return uid
+}

@@ -104,6 +104,9 @@ func (p *LOLSProvider) Check(_ context.Context, userID int64) LookupResult {
 		res.Reason = "LOLS banlist 命中"
 		return res
 	}
+	if len(st.banlist) == 0 {
+		return res
+	}
 	res.Level = LevelClean
 	return res
 }
@@ -304,8 +307,8 @@ func (p *LOLSProvider) downloadAndParse(ctx context.Context, targetURL string, p
 	if resp.StatusCode != http.StatusOK {
 		return nil, errors.New("lols http status " + strconv.Itoa(resp.StatusCode))
 	}
-	// Cap download to 128 MB to guard against unexpected oversized payloads.
-	return parse(io.LimitReader(resp.Body, 128<<20))
+	// Cap download to 256 MB (banlist.json is already ~125 MB as of Dec 2026).
+	return parse(io.LimitReader(resp.Body, 256<<20))
 }
 
 func parseIntArrayJSON(r io.Reader) ([]int64, error) {
@@ -379,12 +382,71 @@ func sortAndCompact(ids []int64) []int64 {
 	return slices.Compact(ids)
 }
 
-// MergeSortedIDs merges two ID slices into a sorted, deduplicated slice.
+// MergeSortedIDs merges two sorted, deduplicated ID slices into a sorted, deduplicated slice.
+// It checks whether delta adds any unseen ID first to avoid allocating a full copy (~87 MB)
+// on hourly refreshes when no new IDs appeared, and uses an O(N+M) two-pointer merge.
 func MergeSortedIDs(base, delta []int64) []int64 {
-	merged := make([]int64, 0, len(base)+len(delta))
-	merged = append(merged, base...)
-	merged = append(merged, delta...)
-	return sortAndCompact(merged)
+	if len(delta) == 0 {
+		return base
+	}
+	if len(base) == 0 {
+		return sortAndCompact(slices.Clone(delta))
+	}
+	if !slices.IsSorted(delta) {
+		delta = sortAndCompact(slices.Clone(delta))
+	}
+	newCount := 0
+	for i, prev := 0, int64(0); i < len(delta); i++ {
+		id := delta[i]
+		if id <= 0 || (i > 0 && id == prev) {
+			continue
+		}
+		prev = id
+		if _, ok := slices.BinarySearch(base, id); !ok {
+			newCount++
+		}
+	}
+	if newCount == 0 {
+		return base
+	}
+	merged := make([]int64, 0, len(base)+newCount)
+	i, j := 0, 0
+	for i < len(base) && j < len(delta) {
+		a, b := base[i], delta[j]
+		if b <= 0 {
+			j++
+			continue
+		}
+		switch {
+		case a < b:
+			if len(merged) == 0 || merged[len(merged)-1] != a {
+				merged = append(merged, a)
+			}
+			i++
+		case b < a:
+			if len(merged) == 0 || merged[len(merged)-1] != b {
+				merged = append(merged, b)
+			}
+			j++
+		default:
+			if len(merged) == 0 || merged[len(merged)-1] != a {
+				merged = append(merged, a)
+			}
+			i++
+			j++
+		}
+	}
+	for ; i < len(base); i++ {
+		if len(merged) == 0 || merged[len(merged)-1] != base[i] {
+			merged = append(merged, base[i])
+		}
+	}
+	for ; j < len(delta); j++ {
+		if delta[j] > 0 && (len(merged) == 0 || merged[len(merged)-1] != delta[j]) {
+			merged = append(merged, delta[j])
+		}
+	}
+	return merged
 }
 
 func writeSortedFile(path string, ids []int64) error {

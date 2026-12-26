@@ -89,8 +89,7 @@ func (m MySQL) SetEntry(ctx context.Context, e Entry, state string, next int64, 
 	return changed(res, err)
 }
 func (m MySQL) ScreenEntry(ctx context.Context, group, user int64) (bool, string, error) {
-	var blocked bool
-	err := m.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM globalban WHERE userId=?)", groupKey(user)).Scan(&blocked)
+	blocked, err := m.isGlobalBannedForGroup(ctx, group, user)
 	if err != nil && !optional(err) {
 		return false, "", err
 	}

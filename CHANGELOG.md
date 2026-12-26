@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.3.7
+
+### Added
+- 新增 `storage.MySQL.CasesBySourcePrefix`，支持 `Anti-Raid` 批量清理在容器重启后仍可按 `batch_id` 一键撤销。
+- 新增 `imgscan.SaveCaseUniqueID` / `PopCaseUniqueID`（Redis 持久化 `case_id → file_unique_id`，TTL 30 天），确保图片误杀撤销在容器重启后仍可清除阳性缓存。
+- 回归测试覆盖：LOLS 未加载 `banlist` 返回 `UNKNOWN`、`MergeSortedIDs` 线性合并与无增量零拷贝、`imgscan` 案件映射持久化/消费。
+
+### Changed
+- **LOLS 全量下载上限上调至 `256 MiB`**（2026-12-26 实测 `banlist.json` 已达 `125,254,877` 字节 / `11,399,194` ID，`banlist-1h.json` `3,670` 字节 / `334` ID，`scammers.json` `2,792,060` 字节 / `12,446` ID，原 `128 MiB` 上限已使用 93.3%）。
+- **`MergeSortedIDs` 改为 O(N+M) 双指针合并 + 无增量零拷贝跳过**，显著降低 11.4M 条快照在 `512m` 内存限制下的每小时增量更新峰值开销。
+- 更新 `README.md` 与 GitHub 仓库简介，移除已废弃的旧验证模式描述，明确外部 VLM OCR 为默认关闭的可选能力；更新 `/help` 面板文案，移除「混合随机 / 混合验证」残留字样。
+- `group_advanced_guard.hybrid_modes` 列与 `AdvancedGuard.HybridModes` 字段标注为 **DEPRECATED**（自 `v0.3.2` 起已不再用于业务判定），本版不执行 `DROP` 以保障向后兼容回滚。
+- 清理 `internal/bot/service_test.go` 测试夹具中的 `@kurumi` 字样，统一替换为中性用户名 `@alice`。
+
+### Removed
+- 无破坏性表/列删除。
+
+### Migration
+- 无新增表或列变更；与 `v0.3.6` 数据库结构完全兼容。
+- **回滚提示**：从 `v0.3.7` 回退到 `v0.3.6`–`v0.3.2` 可直接替换镜像；若回退到 `<= v0.3.1`，仍须**先**从 `reze_migration_backup_v032` 还原 `groupinfo.captchaMode` 再启动旧镜像。
+
+### Fixed
+- **修复跨群联邦 `globalban` 越权连坐、已撤销记录继续拦截及 MySQL 8.4 排序规则冲突（Error 1267）缺陷**：`ScreenEntry` 与 `Profile` 统一改为 `isGlobalBannedForGroup`，显式使用 `COLLATE utf8mb4_bin` 避免旧 `utf8mb4_general_ci` `globalban` 与新 `utf8mb4_0900_ai_ci` `group_federation` 联表报错；严格过滤 `status='active'`，且仅对显式绑定同一 `federation_id` 并开启 `sync_ban` 的群生效（旧版空 `federation_id` 记录保持向后兼容）。
+- **修复普通入群路径 `Service.join` 未传入 `localGlobalBan` 的缺陷**：接入 `ScreenEntry` 返回的联邦作用域封禁状态，使同联邦群在普通入群时也能自动拦截。
+- **修复 LOLS `scammers` 已加载而 `banlist` 尚未加载时误判 `LevelClean` 的缺陷**：改为返回 `LevelUnknown`（已命中 `scammers` 仍立即判高置信拦截）。
+- **修复图片识别 Redis 阳性缓存命中时一律不封禁（`allowBan=false`）的缺陷**：缓存命中的 `qr` / `vlm` 广告与非老成员 `phash` 命中现按统一规则执行处置；同时修复 `imgUndoUniqueID` 仅存内存导致重启后撤销无法清缓存与内存无界增长的问题。
+- **修复 Anti-Raid 慢滴检测与 Dry-Run 豁免链路断线问题**：验证失败/超时时分别更新 `raid_join_log` 为 `failed` / `timeout`，正常消息过检后调用 `IncJoinLogMessage` 累加发言计数；批次撤销改为支持数据库 `reze_case` 前缀回溯。
+- **修复申诉通过路径遗漏 `profile:` 30 天白名单豁免的问题**，与管理员一键撤销行为对齐。
+- **加固门外审批 `entryAnswer`**：先 `PeekGridToken` 校验本人与 `VerifyID` 后再原子消费，防止跨用户误消耗令牌。
+
 ## 0.3.6
 
 ### Added

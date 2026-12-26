@@ -94,6 +94,12 @@ func (f *fakeDynamicStore) Group(_ context.Context, _ int64) (storage.Group, err
 	defer f.mu.Unlock()
 	return f.group, nil
 }
+func (f *fakeDynamicStore) ScreenEntry(_ context.Context, _, _ int64) (bool, string, error) {
+	return false, "", nil
+}
+func (f *fakeDynamicStore) UpdateJoinLogVerify(_ context.Context, _, _ int64, _ string) error {
+	return nil
+}
 func (f *fakeDynamicStore) CaptchaConfig(_ context.Context, _ int64) (storage.CaptchaConfig, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

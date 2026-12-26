@@ -174,7 +174,7 @@ func (m MySQL) Profile(ctx context.Context, group, user int64) (Profile, error) 
 	if err != nil {
 		return p, err
 	}
-	err = m.DB.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM globalban WHERE userId=?)", groupKey(user)).Scan(&p.Banned)
+	p.Banned, err = m.isGlobalBannedForGroup(ctx, group, user)
 	if err != nil && !optional(err) {
 		return p, err
 	}

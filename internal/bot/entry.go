@@ -252,7 +252,15 @@ func (s *Service) entryAnswer(ctx context.Context, q *telego.CallbackQuery, id i
 	if !ok {
 		return "验证按钮已失效。", nil
 	}
-	payload, found, err := captcha.ConsumeGridToken(ctx, s.captchaTokenStore(), nonce, opt)
+	store := s.captchaTokenStore()
+	peeked, found, err := captcha.PeekGridToken(ctx, store, nonce, opt)
+	if err != nil {
+		return "", err
+	}
+	if !found || peeked.UserID != q.From.ID || peeked.VerifyID != e.ID {
+		return "验证按钮已失效或已被使用。", nil
+	}
+	payload, found, err := captcha.ConsumeGridToken(ctx, store, nonce, opt)
 	if err != nil {
 		return "", err
 	}

@@ -159,7 +159,8 @@ func (s *Service) join(ctx context.Context, group, joined int64, user telego.Use
 	if trusted, err := s.Store.Trusted(ctx, group, user.ID); err != nil || trusted {
 		return err
 	}
-	blResp := s.screenBlacklist(ctx, group, user.ID, false)
+	localGlobalBan, _, _ := s.Store.ScreenEntry(ctx, group, user.ID)
+	blResp := s.screenBlacklist(ctx, group, user.ID, localGlobalBan)
 	if blResp.Decision == blacklist.DecisionBlock {
 		reason := blResp.Reason
 		if reason == "" {
@@ -420,6 +421,7 @@ func (s *Service) confirmTimeoutUpdate(ctx context.Context, event *telego.ChatMe
 func (s *Service) finishTimeout(ctx context.Context, v storage.Verification) error {
 	s.revokeGridBatch(ctx, v.ID)
 	s.recordStat(ctx, v.Group, "verify_timeout")
+	_ = s.Store.UpdateJoinLogVerify(ctx, v.Group, v.User, "timeout")
 	penalized, err := s.Store.Penalize(ctx, storage.Case{
 		Group: v.Group, User: v.User, Created: time.Now().Unix(), Source: fmt.Sprintf("verify:%d", v.ID),
 		Kind: "mute", Reason: "动态图入群验证超时禁言", Name: v.Name,
@@ -543,7 +545,13 @@ func (s *Service) message(ctx context.Context, msg *telego.Message, edited bool)
 	if body == "" || strings.HasPrefix(body, "/") {
 		return nil
 	}
-	return s.moderate(ctx, msg, edited, body)
+	if err := s.moderate(ctx, msg, edited, body); err != nil {
+		return err
+	}
+	if !edited {
+		_ = s.Store.IncJoinLogMessage(ctx, group, msg.From.ID)
+	}
+	return nil
 }
 
 func (s *Service) moderate(ctx context.Context, msg *telego.Message, edited bool, body string) error {
@@ -836,6 +844,9 @@ func (s *Service) decide(ctx context.Context, q *telego.CallbackQuery, id int64,
 		}
 		if strings.HasPrefix(c.Source, "img:") {
 			s.undoImageSanctionArtifacts(final, c.ID)
+		}
+		if strings.HasPrefix(c.Source, "profile:") {
+			s.exemptProfile30Days(final, c.Group, c.User, actor)
 		}
 		s.recordStat(final, c.Group, "revoked")
 		if c.Kind == "ban" {

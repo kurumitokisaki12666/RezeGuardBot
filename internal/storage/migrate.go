@@ -16,6 +16,7 @@ func (m MySQL) migrateQueues(ctx context.Context) error {
 	if err := m.ensureColumn(ctx, "group_p0_chat_lock", "source", "VARCHAR(16) NOT NULL DEFAULT 'manual'"); err != nil {
 		return err
 	}
+	// Deprecated since v0.3.2: retained read/write-safe (no DROP) for backward-compatible rollback.
 	if err := m.ensureColumn(ctx, "group_advanced_guard", "hybrid_modes", "VARCHAR(128) NOT NULL DEFAULT ''"); err != nil {
 		return err
 	}

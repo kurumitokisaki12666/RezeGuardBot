@@ -131,7 +131,12 @@ func (s *Service) scanImageMessage(ctx context.Context, msg *telego.Message, bod
 	if uniqueID != "" {
 		if cv, hit := imgscan.LookupCache(ctx, cache, uniqueID); hit {
 			if cv.Matched {
-				s.handleImageMatch(ctx, msg, uniqueID, cv.Engine, cv.Reason, cv.PHash, false)
+				allowBan := cv.Engine != "phash"
+				if !allowBan {
+					joinedAt, _ := s.Store.MemberJoinedAt(ctx, group, user)
+					allowBan = !(joinedAt > 0 && time.Now().Unix()-joinedAt >= 7*86400)
+				}
+				s.handleImageMatch(ctx, msg, uniqueID, cv.Engine, cv.Reason, cv.PHash, allowBan)
 			}
 			return
 		}
@@ -226,9 +231,16 @@ func (s *Service) handleImageMatch(ctx context.Context, msg *telego.Message, uni
 				})
 			}
 			if uniqueID != "" {
-				imgUndoMu.Lock()
-				imgUndoUniqueID[cid] = uniqueID
-				imgUndoMu.Unlock()
+				if cache := s.imgScanCache(); cache != nil {
+					imgscan.SaveCaseUniqueID(ctx, cache, cid, uniqueID)
+				} else {
+					imgUndoMu.Lock()
+					if len(imgUndoUniqueID) >= 1024 {
+						clear(imgUndoUniqueID)
+					}
+					imgUndoUniqueID[cid] = uniqueID
+					imgUndoMu.Unlock()
+				}
 			}
 		}
 	}
@@ -236,11 +248,17 @@ func (s *Service) handleImageMatch(ctx context.Context, msg *telego.Message, uni
 
 func (s *Service) undoImageSanctionArtifacts(ctx context.Context, caseID int64) {
 	_ = s.Store.DeleteSpamImageHashBySanction(ctx, caseID)
+	cache := s.imgScanCache()
+	uid := imgscan.PopCaseUniqueID(ctx, cache, caseID)
 	imgUndoMu.Lock()
-	uid := imgUndoUniqueID[caseID]
-	delete(imgUndoUniqueID, caseID)
+	if memUID := imgUndoUniqueID[caseID]; memUID != "" {
+		if uid == "" {
+			uid = memUID
+		}
+		delete(imgUndoUniqueID, caseID)
+	}
 	imgUndoMu.Unlock()
 	if uid != "" {
-		imgscan.InvalidateCache(ctx, s.imgScanCache(), uid)
+		imgscan.InvalidateCache(ctx, cache, uid)
 	}
 }

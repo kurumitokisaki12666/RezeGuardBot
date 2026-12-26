@@ -246,6 +246,7 @@ func (s *Service) handleDynamicGridCallback(ctx context.Context, q *telego.Callb
 		if pErr == nil {
 			s.notifyAdminsOfSanction(final, penalized, "")
 		}
+		_ = s.Store.UpdateJoinLogVerify(final, v.Group, v.User, "failed")
 		if v.Prompt > 0 {
 			_ = s.API.DeleteMessage(ctx, &telego.DeleteMessageParams{ChatID: chat(origin), MessageID: v.Prompt})
 		}
@@ -285,6 +286,7 @@ func (s *Service) ReissueMigratedVerifications(ctx context.Context) {
 	}
 	for _, v := range legacy {
 		origin := v.Group
+		// Legacy pre-v0.3.2 DM prompt cleanup only; highDefense mode itself is removed.
 		if v.Entry > 0 || v.Mode == "highDefense" {
 			origin = v.User
 		}

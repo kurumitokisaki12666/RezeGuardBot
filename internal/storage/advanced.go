@@ -22,8 +22,10 @@ type AdvancedGuard struct {
 	NightStart    int
 	NightEnd      int
 	NightActive   bool
-	HybridModes   string
-	VerifyInDM    bool
+	// Deprecated: hybrid_modes is unused since v0.3.2 (dynamic_grid is the only captcha mode).
+	// Column is retained for rollback compatibility and scheduled for removal in a later version.
+	HybridModes string
+	VerifyInDM  bool
 	AutoWarn      bool
 }
 

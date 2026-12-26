@@ -136,11 +136,35 @@ func (m MySQL) UpsertGlobalBan(ctx context.Context, userID, sourceGroup, operato
 func (m MySQL) RevokeGlobalBan(ctx context.Context, userID int64, fedID string) error {
 	now := time.Now().Unix()
 	_, err := m.DB.ExecContext(ctx, `UPDATE globalban SET status='revoked', updated_at=?
-		WHERE userId=? AND (federation_id='' OR federation_id=?)`, now, groupKey(userID), fedID)
+		WHERE userId=? AND (COALESCE(federation_id, '')='' OR federation_id COLLATE utf8mb4_bin = ? COLLATE utf8mb4_bin)`,
+		now, groupKey(userID), fedID)
 	if optional(err) {
 		return nil
 	}
 	return err
+}
+
+// isGlobalBannedForGroup checks whether userID has an active globalban that applies
+// to group: legacy rows with empty federation_id apply everywhere; federation-scoped
+// rows apply ONLY to groups explicitly bound to the same federation_id with sync_ban=TRUE.
+// Explicit COLLATE utf8mb4_bin avoids Error 1267 when joining legacy utf8mb4_general_ci
+// globalban with MySQL 8.x utf8mb4_0900_ai_ci group_federation tables.
+func (m MySQL) isGlobalBannedForGroup(ctx context.Context, group, user int64) (bool, error) {
+	var blocked bool
+	err := m.DB.QueryRowContext(ctx, `SELECT EXISTS(
+		SELECT 1 FROM globalban g
+		LEFT JOIN group_federation f ON f.group_id=?
+		WHERE g.userId=?
+		  AND COALESCE(g.status, 'active') COLLATE utf8mb4_bin = 'active'
+		  AND (
+		      COALESCE(g.federation_id, '') = ''
+		      OR (COALESCE(f.federation_id, '') COLLATE utf8mb4_bin = g.federation_id COLLATE utf8mb4_bin AND COALESCE(f.sync_ban, FALSE) = TRUE)
+		  )
+	)`, group, groupKey(user)).Scan(&blocked)
+	if optional(err) {
+		return false, nil
+	}
+	return blocked, err
 }
 
 var allowedStatFields = map[string]bool{
