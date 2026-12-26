@@ -97,7 +97,15 @@ func (s *Service) enforceAdvanced(ctx context.Context, msg *telego.Message, body
 		return true, s.deleteFor(ctx, msg, "GO_LOCK_MEDIA", "内容锁：禁止媒体")
 	}
 	if guard.LockLink && hasLink {
-		return true, s.deleteFor(ctx, msg, "GO_LOCK_LINK", "内容锁：禁止外链")
+		links := messageLinks(msg, body)
+		matchedText, _ := detectTextAd(body)
+		if !matchedText {
+			return true, s.handlePureLink(ctx, msg, "GO_LOCK_LINK", "内容锁：禁止外链", links)
+		}
+		if !guard.BuiltinAds {
+			return true, s.deleteFor(ctx, msg, "GO_LOCK_LINK", "内容锁：禁止外链（含广告文案）")
+		}
+		// Fall through to BuiltinAds so link + ad copy uses the full escalation ladder.
 	}
 	if guard.NewbieMinutes > 0 && (isForward || isMedia || hasLink) {
 		joinedAt, err := s.Store.MemberJoinedAt(ctx, group, user)

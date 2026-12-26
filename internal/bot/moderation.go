@@ -164,7 +164,7 @@ func (s *Service) deleteFor(ctx context.Context, msg *telego.Message, action, re
 	switch action {
 	case "GO_BUILTIN_AD":
 		s.recordStat(ctx, msg.Chat.ID, "block_ad")
-	case "GO_LINK_DELETE":
+	case "GO_LINK_DELETE", "GO_LOCK_LINK":
 		s.recordStat(ctx, msg.Chat.ID, "block_link")
 	}
 	if action == "GO_SERVICE_CLEANUP" {

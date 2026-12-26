@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.3.9
+
+### Added
+- **数字变体归一化**（`internal/bot/ad_detect.go`）：新增 `normalizeNumericVariants` 并在 `foldAdObfuscation` 中调用：
+  - 数字上下文内将字母 `o`/`O` 还原为 `0`（如 `60OOO` → `60000`、`600 OOO` → `600000`、`6O OOOO` → `600000`、`600,OOO` → `600000`）。
+  - 去除数字之间的空格、`tab`、`,`、`、`、`，`、`.`、`。` 并拼接（如 `600 000` → `600000`）。
+  - 严格限定数字上下文，普通英文单词（如 `hello`、`good`、`200 ok`）与单独 `OOO` 不受影响。
+- **纯链接违规不封禁策略**（`internal/bot/link_policy.go`、`internal/storage/advanced.go`）：
+  - 纯链接命中（仅命中 `🔗 风险/拉人链` 或 `🔗 禁外链`，未命中反混淆广告文案/矩阵重复/黑名单）一律只删消息 + 记独立「链接提醒」计数，**永远不封禁、不踢出、不计入通往封禁的警告阶梯**，处置上限封顶禁言。
+  - **链接 + 广告文案 / 矩阵重复**：照旧走完整处罚阶梯，该封就封。
+  - **批量高危链升级**：单条高危链（`t.me/+`、`t.me/addlist/`、`t.me/proxy`、`t.me/socks`、短链/裸 IP）仍属纯链接档；同一账号 10 分钟内累计发送达到阈值（默认 `5` 条，面板可配 `3 / 5 / 8 / 10`）则自动升级走完整处罚阶梯。
+  - 面板新增「🔗 链接处置」三档：`删+提醒`（默认）/ `删+禁言 10 分钟` / `删+禁言 1 小时`，每群独立并支持 `/copycfg` 复制。
+  - 统计页「风险外链」拦截数照常统计（同时覆盖 `GO_LINK_DELETE` 与 `GO_LOCK_LINK`）；纯链接删提醒不污染封禁警告阶梯与误杀/申诉指标。
+- 新增测试：`TestNumericVariantNormalizationAndIncomeClaim` 与 `TestPureLinkNoBanAndBatchEscalation`。
+
+### Changed
+- 未改动其他反混淆/黑名单/验证/防爆群判定逻辑与阈值。
+- 延续蕾塞文案风格（纯链接提醒与升级提示统一 `💣` 前缀，禁言档附申诉入口）。
+
+### Removed
+- 无。
+
+### Migration
+- 幂等新增表：`group_link_warns`（独立链接提醒计数）。
+- 幂等新增列：`group_advanced_guard.link_action`（`VARCHAR(16) NOT NULL DEFAULT 'delete'`，旧群默认「删+提醒」）、`group_advanced_guard.link_batch_limit`（`INT NOT NULL DEFAULT 5`）。无破坏性变更。
+- **回滚提示**：已因纯链接被封的存量处罚不自动回溯（管理员可一键撤销）；从 `v0.3.9` 回退至 `v0.3.8`/`v0.3.7` 可直接替换镜像。
+
+### Fixed
+- 修复广告用字母 `o`/`O` 冒充 `0`、用空格/标点拆数字导致 `adIncomeClaimRe` 无法匹配完整金额的问题。
+- 修复正常群友分享外链被误计入通往封禁的通用警告阶梯的问题。
+
 ## 0.3.8
 
 ### Added

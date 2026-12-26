@@ -222,6 +222,68 @@ func TestChineseAntiObfuscationAndFalsePositiveSafety(t *testing.T) {
 	}
 }
 
+func TestNumericVariantNormalizationAndIncomeClaim(t *testing.T) {
+	foldCases := []struct {
+		in          string
+		wantSpaced  string
+		wantCompact string
+	}{
+		{"60OOO", "60000", "60000"},
+		{"600 OOO", "600000", "600000"},
+		{"6O OOOO", "600000", "600000"},
+		{"600,OOO", "600000", "600000"},
+		{"600.OOO", "600000", "600000"},
+		{"600、OOO", "600000", "600000"},
+		{"600 000", "600000", "600000"},
+		{"600, 000", "600000", "600000"},
+		{"日入600 OOO", "日入600000", "日入600000"},
+		{"月入60OOO 私聊我", "月入60000 私聊我", "月入60000私聊我"},
+		{"hello good world", "hello good world", "hellogoodworld"},
+		{"200 ok", "200 ok", "200ok"},
+		{"to 600 of order", "to 600 of order", "to600oforder"},
+		{"600 元", "600 元", "600元"},
+		{"OOO", "ooo", "ooo"},
+	}
+	for _, tc := range foldCases {
+		spaced, compact := foldAdObfuscation(tc.in)
+		if spaced != tc.wantSpaced || compact != tc.wantCompact {
+			t.Fatalf("foldAdObfuscation(%q) = (%q, %q), want (%q, %q)", tc.in, spaced, compact, tc.wantSpaced, tc.wantCompact)
+		}
+	}
+
+	// Income claim regex must match normalized amounts directly.
+	for _, s := range []string{"日入600 OOO", "日入60OOO", "日入6O OOOO", "日入600,OOO"} {
+		_, compact := foldAdObfuscation(s)
+		if !adIncomeClaimRe.MatchString(compact) {
+			t.Fatalf("adIncomeClaimRe failed to match normalized %q (compact=%q)", s, compact)
+		}
+	}
+
+	// End-to-end ad detection: obfuscated numeric income spam must hit.
+	for _, spam := range []string{
+		"日入600 OOO 私聊我",
+		"日入6O OOOO 无押金",
+		"月入60OOO 私聊我",
+	} {
+		if ok, _ := detectTextAd(spam); !ok {
+			t.Fatalf("expected numeric-obfuscated ad %q to be detected", spam)
+		}
+	}
+
+	// Ordinary English with 'o' and ordinary prices must NOT be falsely flagged.
+	for _, safe := range []string{
+		"hello, good morning to everyone in this group!",
+		"600 元",
+		"这杯咖啡 600 元有点贵",
+		"200 ok, going out now",
+		"日入600 OOO", // bare mention without CTA/low-barrier stays unflagged per existing threshold
+	} {
+		if ok, reason := detectTextAd(safe); ok {
+			t.Fatalf("safe message %q must NOT be flagged as ad (got %s)", safe, reason)
+		}
+	}
+}
+
 func TestForeignScriptRelaxationAndSpamDetection(t *testing.T) {
 	safeRussian := []string{
 		"Привет, как дела?",

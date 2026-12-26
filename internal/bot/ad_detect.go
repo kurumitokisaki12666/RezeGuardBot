@@ -130,6 +130,123 @@ func stripInvisibleAndMarks(s string) string {
 	}, s)
 }
 
+func isASCIIDigit(r rune) bool {
+	return r >= '0' && r <= '9'
+}
+
+func isLetterO(r rune) bool {
+	return r == 'o' || r == 'O'
+}
+
+func isOtherASCIILetter(r rune) bool {
+	return ((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')) && !isLetterO(r)
+}
+
+func isNumericSep(r rune) bool {
+	return r == ' ' || r == '\t' || r == ',' || r == '，' || r == '.' || r == '。' || r == '、'
+}
+
+// normalizeNumericVariants folds o/O -> 0 only inside numeric contexts and joins
+// digits separated by spaces/commas/dots/enumeration commas (e.g. "60OOO" -> "60000",
+// "600 OOO" -> "600000", "6O OOOO" -> "600000", "600,OOO" -> "600000"), leaving
+// ordinary English words containing o/O untouched (e.g. "hello", "good", "600 ok").
+func normalizeNumericVariants(s string) string {
+	type numSeg struct {
+		start, end int
+		hasDigit   bool
+		valid      bool
+	}
+	runes := []rune(s)
+	n := len(runes)
+	if n == 0 {
+		return s
+	}
+
+	var segs []numSeg
+	for i := 0; i < n; {
+		if !isASCIIDigit(runes[i]) && !isLetterO(runes[i]) {
+			i++
+			continue
+		}
+		start := i
+		hasDigit := false
+		for i < n && (isASCIIDigit(runes[i]) || isLetterO(runes[i])) {
+			if isASCIIDigit(runes[i]) {
+				hasDigit = true
+			}
+			i++
+		}
+		end := i
+		leftAlpha := start > 0 && isOtherASCIILetter(runes[start-1])
+		rightAlpha := end < n && isOtherASCIILetter(runes[end])
+		if !leftAlpha && !rightAlpha {
+			segs = append(segs, numSeg{start: start, end: end, hasDigit: hasDigit})
+		}
+	}
+	if len(segs) == 0 {
+		return s
+	}
+
+	onlySeps := func(a, b int) bool {
+		if a >= b {
+			return false
+		}
+		for k := a; k < b; k++ {
+			if !isNumericSep(runes[k]) {
+				return false
+			}
+		}
+		return true
+	}
+
+	// Mark connected groups of candidate segments: a pure o/O segment is numeric
+	// only if it belongs to a separator-linked group that contains at least one digit.
+	for i := 0; i < len(segs); {
+		j := i + 1
+		groupHasDigit := segs[i].hasDigit
+		for j < len(segs) && onlySeps(segs[j-1].end, segs[j].start) {
+			if segs[j].hasDigit {
+				groupHasDigit = true
+			}
+			j++
+		}
+		if groupHasDigit {
+			for k := i; k < j; k++ {
+				segs[k].valid = true
+			}
+		}
+		i = j
+	}
+
+	var b strings.Builder
+	b.Grow(len(s))
+	cursor := 0
+	for i, seg := range segs {
+		if !seg.valid {
+			continue
+		}
+		if i > 0 && segs[i-1].valid && onlySeps(segs[i-1].end, seg.start) {
+			// Skip numeric separators between two valid numeric segments.
+		} else {
+			for k := cursor; k < seg.start; k++ {
+				b.WriteRune(runes[k])
+			}
+		}
+		for k := seg.start; k < seg.end; k++ {
+			if isLetterO(runes[k]) {
+				b.WriteByte('0')
+			} else {
+				b.WriteRune(runes[k])
+			}
+		}
+		cursor = seg.end
+	}
+	for k := cursor; k < n; k++ {
+		b.WriteRune(runes[k])
+	}
+	return b.String()
+}
+
 // foldAdObfuscation normalizes fullwidth/compatibility glyphs, strips zero-width/combining marks,
 // converts Traditional to Simplified, and folds homophones/lookalikes/radical-splits on both spaced and compact forms.
 func foldAdObfuscation(raw string) (spaced string, compact string) {
@@ -137,6 +254,7 @@ func foldAdObfuscation(raw string) (spaced string, compact string) {
 	base = stripInvisibleAndMarks(base)
 	noLinks := rawLink.ReplaceAllString(base, " ")
 	noLinks = zfbTokenRe.ReplaceAllString(noLinks, "${1}支付宝${2}")
+	noLinks = normalizeNumericVariants(noLinks)
 
 	spaced = adHomophones.Replace(strings.Join(strings.Fields(noLinks), " "))
 	rawCompact := strings.Map(func(r rune) rune {

@@ -26,7 +26,12 @@ type AdvancedGuard struct {
 	// Column is retained for rollback compatibility and scheduled for removal in a later version.
 	HybridModes string
 	VerifyInDM  bool
-	AutoWarn      bool
+	AutoWarn    bool
+	// LinkAction controls pure-link violation disposition: "delete" (default), "mute_10m", or "mute_1h".
+	// Pure link violations never ban/kick and never enter the ban warning ladder.
+	LinkAction string
+	// LinkBatchLimit is the 10-minute high-risk link count that escalates a user to the full ladder.
+	LinkBatchLimit int
 }
 
 type NightGroup struct {
@@ -55,9 +60,18 @@ var advancedSchema = []string{
 		night_active BOOLEAN NOT NULL DEFAULT FALSE,
 		hybrid_modes VARCHAR(128) NOT NULL DEFAULT '',
 		verify_in_dm BOOLEAN NOT NULL DEFAULT FALSE,
-		auto_warn BOOLEAN NOT NULL DEFAULT FALSE
+		auto_warn BOOLEAN NOT NULL DEFAULT FALSE,
+		link_action VARCHAR(16) NOT NULL DEFAULT 'delete',
+		link_batch_limit INT NOT NULL DEFAULT 5
 	) ENGINE=InnoDB`,
 	`CREATE TABLE IF NOT EXISTS group_member_warns(
+		group_id BIGINT NOT NULL,
+		user_id BIGINT NOT NULL,
+		count INT NOT NULL DEFAULT 0,
+		updated_at BIGINT NOT NULL DEFAULT 0,
+		PRIMARY KEY(group_id,user_id)
+	) ENGINE=InnoDB`,
+	`CREATE TABLE IF NOT EXISTS group_link_warns(
 		group_id BIGINT NOT NULL,
 		user_id BIGINT NOT NULL,
 		count INT NOT NULL DEFAULT 0,
@@ -68,58 +82,66 @@ var advancedSchema = []string{
 
 func defaultAdvancedGuard() AdvancedGuard {
 	return AdvancedGuard{
-		BuiltinAction: "delete",
-		WarnLimit:     3,
-		WarnAction:    "mute",
-		NightStart:    23,
-		NightEnd:      7,
+		BuiltinAction:  "delete",
+		WarnLimit:      3,
+		WarnAction:     "mute",
+		NightStart:     23,
+		NightEnd:       7,
+		LinkAction:     "delete",
+		LinkBatchLimit: 5,
+	}
+}
+
+func clampAdvancedGuard(g *AdvancedGuard) {
+	if g.WarnLimit < 2 || g.WarnLimit > 10 {
+		g.WarnLimit = 3
+	}
+	if g.BuiltinAction != "delete" && g.BuiltinAction != "warn" && g.BuiltinAction != "mute" && g.BuiltinAction != "ban" {
+		g.BuiltinAction = "delete"
+	}
+	if g.WarnAction != "mute" && g.WarnAction != "ban" {
+		g.WarnAction = "mute"
+	}
+	if g.LinkAction != "delete" && g.LinkAction != "mute_10m" && g.LinkAction != "mute_1h" {
+		g.LinkAction = "delete"
+	}
+	if g.LinkBatchLimit < 2 || g.LinkBatchLimit > 30 {
+		g.LinkBatchLimit = 5
 	}
 }
 
 func (m MySQL) AdvancedGuard(ctx context.Context, group int64) (AdvancedGuard, error) {
 	g := defaultAdvancedGuard()
 	err := m.DB.QueryRowContext(ctx, `SELECT builtin_ads,builtin_action,lock_forward,lock_media,lock_link,
-		newbie_minutes,warn_limit,warn_action,night_enabled,night_start,night_end,night_active,COALESCE(hybrid_modes,''),COALESCE(verify_in_dm,FALSE),COALESCE(auto_warn,FALSE)
+		newbie_minutes,warn_limit,warn_action,night_enabled,night_start,night_end,night_active,COALESCE(hybrid_modes,''),COALESCE(verify_in_dm,FALSE),COALESCE(auto_warn,FALSE),
+		COALESCE(link_action,'delete'),COALESCE(link_batch_limit,5)
 		FROM group_advanced_guard WHERE group_id=?`, group).Scan(
 		&g.BuiltinAds, &g.BuiltinAction, &g.LockForward, &g.LockMedia, &g.LockLink,
 		&g.NewbieMinutes, &g.WarnLimit, &g.WarnAction, &g.NightEnabled, &g.NightStart, &g.NightEnd, &g.NightActive, &g.HybridModes, &g.VerifyInDM, &g.AutoWarn,
+		&g.LinkAction, &g.LinkBatchLimit,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return g, nil
 	}
-	if g.WarnLimit < 2 || g.WarnLimit > 10 {
-		g.WarnLimit = 3
-	}
-	if g.BuiltinAction != "delete" && g.BuiltinAction != "warn" && g.BuiltinAction != "mute" && g.BuiltinAction != "ban" {
-		g.BuiltinAction = "delete"
-	}
-	if g.WarnAction != "mute" && g.WarnAction != "ban" {
-		g.WarnAction = "mute"
-	}
+	clampAdvancedGuard(&g)
 	return g, err
 }
 
 func (m MySQL) SaveAdvancedGuard(ctx context.Context, group int64, g AdvancedGuard) error {
-	if g.WarnLimit < 2 || g.WarnLimit > 10 {
-		g.WarnLimit = 3
-	}
-	if g.BuiltinAction != "delete" && g.BuiltinAction != "warn" && g.BuiltinAction != "mute" && g.BuiltinAction != "ban" {
-		g.BuiltinAction = "delete"
-	}
-	if g.WarnAction != "mute" && g.WarnAction != "ban" {
-		g.WarnAction = "mute"
-	}
+	clampAdvancedGuard(&g)
 	_, err := m.DB.ExecContext(ctx, `INSERT INTO group_advanced_guard(
 		group_id,builtin_ads,builtin_action,lock_forward,lock_media,lock_link,
-		newbie_minutes,warn_limit,warn_action,night_enabled,night_start,night_end,night_active,hybrid_modes,verify_in_dm,auto_warn
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE
+		newbie_minutes,warn_limit,warn_action,night_enabled,night_start,night_end,night_active,hybrid_modes,verify_in_dm,auto_warn,link_action,link_batch_limit
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE
 		builtin_ads=VALUES(builtin_ads),builtin_action=VALUES(builtin_action),
 		lock_forward=VALUES(lock_forward),lock_media=VALUES(lock_media),lock_link=VALUES(lock_link),
 		newbie_minutes=VALUES(newbie_minutes),warn_limit=VALUES(warn_limit),warn_action=VALUES(warn_action),
 		night_enabled=VALUES(night_enabled),night_start=VALUES(night_start),night_end=VALUES(night_end),
-		hybrid_modes=VALUES(hybrid_modes),verify_in_dm=VALUES(verify_in_dm),auto_warn=VALUES(auto_warn)`,
+		hybrid_modes=VALUES(hybrid_modes),verify_in_dm=VALUES(verify_in_dm),auto_warn=VALUES(auto_warn),
+		link_action=VALUES(link_action),link_batch_limit=VALUES(link_batch_limit)`,
 		group, g.BuiltinAds, g.BuiltinAction, g.LockForward, g.LockMedia, g.LockLink,
-		g.NewbieMinutes, g.WarnLimit, g.WarnAction, g.NightEnabled, g.NightStart, g.NightEnd, g.NightActive, clip(g.HybridModes, 128), g.VerifyInDM, g.AutoWarn)
+		g.NewbieMinutes, g.WarnLimit, g.WarnAction, g.NightEnabled, g.NightStart, g.NightEnd, g.NightActive, clip(g.HybridModes, 128), g.VerifyInDM, g.AutoWarn,
+		g.LinkAction, g.LinkBatchLimit)
 	return err
 }
 
@@ -181,6 +203,27 @@ func (m MySQL) Warns(ctx context.Context, group, user int64) (int, error) {
 	var count int
 	err := m.DB.QueryRowContext(ctx, "SELECT count FROM group_member_warns WHERE group_id=? AND user_id=?", group, user).Scan(&count)
 	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return count, err
+}
+
+func (m MySQL) AddLinkWarn(ctx context.Context, group, user int64) (int, error) {
+	now := time.Now().Unix()
+	if _, err := m.DB.ExecContext(ctx, `INSERT INTO group_link_warns(group_id,user_id,count,updated_at) VALUES(?,?,1,?)
+		ON DUPLICATE KEY UPDATE count=count+1,updated_at=VALUES(updated_at)`, group, user, now); err != nil {
+		if optional(err) {
+			return 1, nil
+		}
+		return 0, err
+	}
+	return m.LinkWarns(ctx, group, user)
+}
+
+func (m MySQL) LinkWarns(ctx context.Context, group, user int64) (int, error) {
+	var count int
+	err := m.DB.QueryRowContext(ctx, "SELECT count FROM group_link_warns WHERE group_id=? AND user_id=?", group, user).Scan(&count)
+	if errors.Is(err, sql.ErrNoRows) || optional(err) {
 		return 0, nil
 	}
 	return count, err
@@ -264,26 +307,20 @@ func (m MySQL) CopyGroupConfig(ctx context.Context, target int64, data CopyConfi
 		}
 	}
 	g := data.Guard
-	if g.WarnLimit < 2 || g.WarnLimit > 10 {
-		g.WarnLimit = 3
-	}
-	if g.BuiltinAction != "delete" && g.BuiltinAction != "warn" && g.BuiltinAction != "mute" && g.BuiltinAction != "ban" {
-		g.BuiltinAction = "delete"
-	}
-	if g.WarnAction != "mute" && g.WarnAction != "ban" {
-		g.WarnAction = "mute"
-	}
+	clampAdvancedGuard(&g)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO group_advanced_guard(
 		group_id,builtin_ads,builtin_action,lock_forward,lock_media,lock_link,
-		newbie_minutes,warn_limit,warn_action,night_enabled,night_start,night_end,night_active,hybrid_modes,verify_in_dm,auto_warn
-	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,FALSE,?,?,?) ON DUPLICATE KEY UPDATE
+		newbie_minutes,warn_limit,warn_action,night_enabled,night_start,night_end,night_active,hybrid_modes,verify_in_dm,auto_warn,link_action,link_batch_limit
+	) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,FALSE,?,?,?,?,?) ON DUPLICATE KEY UPDATE
 		builtin_ads=VALUES(builtin_ads),builtin_action=VALUES(builtin_action),
 		lock_forward=VALUES(lock_forward),lock_media=VALUES(lock_media),lock_link=VALUES(lock_link),
 		newbie_minutes=VALUES(newbie_minutes),warn_limit=VALUES(warn_limit),warn_action=VALUES(warn_action),
 		night_enabled=VALUES(night_enabled),night_start=VALUES(night_start),night_end=VALUES(night_end),
-		hybrid_modes=VALUES(hybrid_modes),verify_in_dm=VALUES(verify_in_dm),auto_warn=VALUES(auto_warn)`,
+		hybrid_modes=VALUES(hybrid_modes),verify_in_dm=VALUES(verify_in_dm),auto_warn=VALUES(auto_warn),
+		link_action=VALUES(link_action),link_batch_limit=VALUES(link_batch_limit)`,
 		target, g.BuiltinAds, g.BuiltinAction, g.LockForward, g.LockMedia, g.LockLink,
-		g.NewbieMinutes, g.WarnLimit, g.WarnAction, g.NightEnabled, g.NightStart, g.NightEnd, clip(g.HybridModes, 128), g.VerifyInDM, g.AutoWarn); err != nil {
+		g.NewbieMinutes, g.WarnLimit, g.WarnAction, g.NightEnabled, g.NightStart, g.NightEnd, clip(g.HybridModes, 128), g.VerifyInDM, g.AutoWarn,
+		g.LinkAction, g.LinkBatchLimit); err != nil {
 		return 0, err
 	}
 	copied := 0

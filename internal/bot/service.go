@@ -53,6 +53,8 @@ type Service struct {
 	lastPanel      map[int64]int
 	repeatMu       sync.Mutex
 	repeatContact  map[string]repeatContactEntry
+	linkBatchMu    sync.Mutex
+	linkBatchHits  map[string][]time.Time
 	gridMu         sync.Mutex
 	gridBatches    map[int64]activeGridBatch
 	captchaMemOnce sync.Once

@@ -292,7 +292,10 @@ func (s *Service) contentModeration(ctx context.Context, msg *telego.Message, bo
 			return false, err
 		}
 		if blocked {
-			return true, s.deleteFor(ctx, msg, "GO_LINK_DELETE", "陌生外链或邀请")
+			if matchedText, _ := detectTextAd(body); matchedText {
+				return true, s.deleteFor(ctx, msg, "GO_LINK_DELETE", "风险外链或邀请（含广告文案）")
+			}
+			return true, s.handlePureLink(ctx, msg, "GO_LINK_DELETE", "陌生外链或邀请", links)
 		}
 	}
 	if policy.Scripts && nonTargetScriptSpam(msg, body, links) {

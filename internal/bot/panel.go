@@ -1080,16 +1080,19 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 		text := fmt.Sprintf("<b>🔒 超强防广告 · 内容锁 · 夜间模式 · %s</b>\n\n"+
 			"• 内置反混淆防广告（同音/形近/大写金额/拆字/诱导引流/按钮）：<b>%s</b>（处罚：<b>%s</b>）\n"+
 			"• 内容锁：禁转发 <b>%s</b> · 禁媒体 <b>%s</b> · 禁外链 <b>%s</b>\n"+
+			"• 链接处置：<b>%s</b>（纯链接永不封禁/不计封禁警告；10m 高危链 ≥ <b>%d</b> 条升级）\n"+
 			"• 新人冷启动保护（禁转发/媒体/外链）：<b>%s</b>\n"+
 			"• 警告阶梯：删消息自动警告 <b>%s</b> · 满 <b>%d</b> 次自动 <b>%s</b>（附申诉按钮）\n"+
 			"• 夜间定时静默：<b>%s</b>（不误解手动全员禁言）",
 			title, onOffText(guard.BuiltinAds), builtinActionLabel(guard.BuiltinAction),
 			onOffBadge(guard.LockForward), onOffBadge(guard.LockMedia), onOffBadge(guard.LockLink),
+			linkActionLabel(guard.LinkAction), guard.LinkBatchLimit,
 			newbieLabel, onOffBadge(guard.AutoWarn), guard.WarnLimit, warnActionLabel(guard.WarnAction), nightLabel)
 		rows := [][]telego.InlineKeyboardButton{
 			{btn("🛡️ 内置超强防广告："+onOffBadge(guard.BuiltinAds), "set:guard:builtin"), btn("⚖️ 广告处罚："+builtinActionLabel(guard.BuiltinAction), "set:guard:builtin_act")},
 			{btn("🚫 禁转发："+onOffBadge(guard.LockForward), "set:guard:fwd"), btn("🖼️ 禁媒体："+onOffBadge(guard.LockMedia), "set:guard:media")},
 			{btn("🔗 禁外链："+onOffBadge(guard.LockLink), "set:guard:link"), btn("🐣 新人保护："+newbieLabel, "set:guard:newbie")},
+			{btn("🔗 链接处置："+linkActionLabel(guard.LinkAction), "set:guard:linkact"), btn(fmt.Sprintf("⚡ 高危批量：%d条/10m", guard.LinkBatchLimit), "set:guard:linkbatch")},
 			{btn(fmt.Sprintf("⚠️ 警告阈值：%d 次", guard.WarnLimit), "set:guard:warnlim"), btn("⚖️ 满警告："+warnActionLabel(guard.WarnAction), "set:guard:warnact")},
 			{btn("⚠️ 删消息自动警告："+onOffBadge(guard.AutoWarn), "set:guard:autowarn"), btn("🌙 夜间静默："+onOffBadge(guard.NightEnabled), "set:guard:night")},
 			{btn("⬅️ 返回群总览", "home")},
@@ -1098,20 +1101,21 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 
 	case "spam":
 		text := fmt.Sprintf("<b>🛡️ 反垃圾与内容治理 · %s</b>\n\n"+
-			"• 拉人链 / 短链 / 风险外链拦截：<b>%s</b>\n"+
+			"• 拉人链 / 短链 / 风险外链拦截：<b>%s</b>（链接处置：<b>%s</b>，纯链接不封禁）\n"+
 			"• 跨账号矩阵重复广告：<b>%s</b>（联动防轰炸：<b>%s</b>）\n"+
 			"• 非目标语系刷屏拦截：<b>%s</b>\n"+
 			"• 成员 Bio 广告抽检：<b>%s</b>\n"+
 			"• 高危可执行附件（.apk/.exe 等）：<b>%s</b>\n"+
 			"• 试运行模式（仅观察不处罚）：<b>%s</b>",
-			title, onOffText(content.Links), onOffText(content.Matrix), onOffText(content.MatrixRaid),
+			title, onOffText(content.Links), linkActionLabel(guard.LinkAction), onOffText(content.Matrix), onOffText(content.MatrixRaid),
 			onOffText(content.Scripts), onOffText(comm.Bio), fileModeLabel(controls.Files), dryRunText(dry))
 		rows := [][]telego.InlineKeyboardButton{
-			{btn("🔗 风险/拉人链："+onOffBadge(content.Links), "set:toggle:links"), btn("🔁 矩阵广告："+onOffBadge(content.Matrix), "set:toggle:matrix")},
-			{btn("🚨 矩阵防轰炸："+onOffBadge(content.MatrixRaid), "set:toggle:matrixraid"), btn("🌐 外语刷屏："+onOffBadge(content.Scripts), "set:toggle:scripts")},
-			{btn("🧬 Bio 抽检："+onOffBadge(comm.Bio), "set:toggle:bio"), btn("📎 高危附件："+fileModeLabel(controls.Files), "set:cycle:files")},
-			{btn("🧪 试运行："+dryRunBadge(dry), "set:toggle:dryrun"), btn("🌐 白名单域名", "wiz:domains")},
-			{btn("🔬 规则试跑演练", "wiz:drytest"), btn("⬅️ 返回群总览", "home")},
+			{btn("🔗 风险/拉人链："+onOffBadge(content.Links), "set:toggle:links"), btn("🔗 链接处置："+linkActionLabel(guard.LinkAction), "set:guard:linkact")},
+			{btn("🔁 矩阵广告："+onOffBadge(content.Matrix), "set:toggle:matrix"), btn("🚨 矩阵防轰炸："+onOffBadge(content.MatrixRaid), "set:toggle:matrixraid")},
+			{btn("🌐 外语刷屏："+onOffBadge(content.Scripts), "set:toggle:scripts"), btn("🧬 Bio 抽检："+onOffBadge(comm.Bio), "set:toggle:bio")},
+			{btn("📎 高危附件："+fileModeLabel(controls.Files), "set:cycle:files"), btn("🧪 试运行："+dryRunBadge(dry), "set:toggle:dryrun")},
+			{btn("🌐 白名单域名", "wiz:domains"), btn("🔬 规则试跑演练", "wiz:drytest")},
+			{btn("⬅️ 返回群总览", "home")},
 		}
 		return text, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
 
@@ -1556,6 +1560,32 @@ func (s *Service) applyPanelAction(ctx context.Context, gid, actor int64, member
 				return "guard", "需要本群「删除消息」管理员权限。", nil
 			}
 			guard.LockLink = !guard.LockLink
+		case "linkact":
+			if !canDecide(member) {
+				return "guard", "调整链接处置档位需要「限制成员」权限。", nil
+			}
+			switch guard.LinkAction {
+			case "mute_10m":
+				guard.LinkAction = "mute_1h"
+			case "mute_1h":
+				guard.LinkAction = "delete"
+			default:
+				guard.LinkAction = "mute_10m"
+			}
+		case "linkbatch":
+			if !canDecide(member) {
+				return "guard", "调整高危链批量阈值需要「限制成员」权限。", nil
+			}
+			switch guard.LinkBatchLimit {
+			case 3:
+				guard.LinkBatchLimit = 5
+			case 5:
+				guard.LinkBatchLimit = 8
+			case 8:
+				guard.LinkBatchLimit = 10
+			default:
+				guard.LinkBatchLimit = 3
+			}
 		case "newbie":
 			if !permitted(member, "/files") {
 				return "guard", "需要本群「删除消息」管理员权限。", nil
