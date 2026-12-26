@@ -131,3 +131,37 @@ func (r Redis) Del(ctx context.Context, keys ...string) error {
 	return r.Client.Del(ctx, keys...).Err()
 }
 
+var consumeTokenScript = redis.NewScript(`local v=redis.call('GET',KEYS[1])
+if not v then return '' end
+redis.call('DEL',KEYS[1])
+return v`)
+
+func (r Redis) PutToken(ctx context.Context, key, value string, ttl time.Duration) error {
+	return r.Set(ctx, key, value, ttl)
+}
+
+func (r Redis) PeekToken(ctx context.Context, key string) (string, bool, error) {
+	return r.Get(ctx, key)
+}
+
+func (r Redis) ConsumeToken(ctx context.Context, key string) (string, bool, error) {
+	if r.Client == nil {
+		return "", false, nil
+	}
+	val, err := consumeTokenScript.Run(ctx, r.Client, []string{key}).Text()
+	if errors.Is(err, redis.Nil) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if val == "" {
+		return "", false, nil
+	}
+	return val, true, nil
+}
+
+func (r Redis) DeleteTokens(ctx context.Context, keys ...string) error {
+	return r.Del(ctx, keys...)
+}
+

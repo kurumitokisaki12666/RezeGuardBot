@@ -53,7 +53,7 @@ func (s *Service) RegisterCommands(ctx context.Context) {
 	privateCmds := []telego.BotCommand{
 		{Command: "start", Description: "打开蕾塞控制台与群组管理"},
 		{Command: "me", Description: "自查我的处罚与申诉进度"},
-		{Command: "preview", Description: "体验四种入群验证方式"},
+		{Command: "preview", Description: "体验六字符动态图九宫格验证"},
 		{Command: "help", Description: "查看使用帮助与常用指令"},
 		{Command: "cancel", Description: "取消当前设置输入向导"},
 	}
@@ -891,56 +891,36 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 		}
 		return report, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
 
-	case "hybrid":
-		pool := parseHybridModes(guard.HybridModes)
-		has := func(m string) bool {
-			for _, x := range pool {
-				if x == m {
-					return true
-				}
-			}
-			return false
-		}
-		text := fmt.Sprintf("<b>🎲 混合验证方式池 · %s</b>\n\n"+
-			"勾选你想加入随机池的验证方式（至少保留 1 项）。启用「🎲 混合验证」后，每位新成员入群都会从中随机抽一种出题～\n\n"+
-			"• 当前已选：<b>%s</b>",
-			title, hybridPoolLabel(pool))
-		rows := [][]telego.InlineKeyboardButton{
-			{btn("🧮 算术验证："+onOffBadge(has("compute")), "set:hybrid:compute"), btn("😀 渐进表情："+onOffBadge(has("emoji")), "set:hybrid:emoji")},
-			{btn("📢 关注频道："+onOffBadge(has("joinChannel")), "set:hybrid:joinChannel"), btn("🛡 高防图片："+onOffBadge(has("highDefense")), "set:hybrid:highDefense")},
-			{btn("✅ 启用混合验证", "set:verify:hybrid"), btn("⬅️ 返回验证设置", "verify")},
-		}
-		return text, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
-
 	case "verify":
-		active := "off"
-		if g.Verify {
-			active = g.Mode
+		capCfg, err := s.Store.CaptchaConfig(ctx, gid)
+		if err != nil {
+			return "", nil, err
 		}
-		mark := func(mode, label string) string {
-			if active == mode {
-				return "✅ " + label
-			}
-			return label
-		}
-		pool := parseHybridModes(guard.HybridModes)
 		locLabel := "💬 群内直接出题"
 		if guard.VerifyInDM {
 			locLabel = "📩 群内跳转按钮 → 私聊出题（仅本人有效）"
 		}
+		timeoutSec := capCfg.TimeoutGroupSec
+		if guard.VerifyInDM {
+			timeoutSec = capCfg.TimeoutPrivateSec
+		}
 		text := fmt.Sprintf("<b>🔐 入群验证设置 · %s</b>\n\n"+
-			"• 当前模式：<b>%s</b>\n"+
+			"• 当前状态：<b>%s</b>（唯一模式：六字符彩色动态图 + 3×3 九宫格）\n"+
 			"• 出题位置：<b>%s</b>\n"+
-			"• 混合验证池：<b>%s</b>\n"+
-			"• 开启「📩 私聊跳转验证」后，算术/表情/关注频道均改为在群内发一条跳转按钮（仅目标用户本人有效），点进私聊作答，通过或超时自动清理。\n"+
+			"• 验证超时：<b>%d 秒</b> · 最大尝试：<b>%d 次</b>\n"+
+			"• 防抢点阈值：<b>%d ms</b>（严苛档固定 1000 ms）\n"+
+			"• 24h 单用户失败预算：<b>%d 次</b>（超限移出并冷却 24h）\n"+
 			"• 门外入群审批：<b>%s</b>（配合需审批邀请链接生效）",
-			title, verifyModeLabel(g.Verify, g.Mode), locLabel, hybridPoolLabel(pool), onOffText(comm.Entry))
+			title, verifyModeLabel(g.Verify, g.Mode), locLabel, timeoutSec, capCfg.MaxAttempts, capCfg.MinClickMs, capCfg.BudgetLimit, onOffText(comm.Entry))
+		toggleBtn := btn("✅ 开启验证", "set:verify:dynamic_grid")
+		if g.Verify {
+			toggleBtn = btn("❌ 关闭验证", "set:verify:off")
+		}
 		rows := [][]telego.InlineKeyboardButton{
-			{btn(mark("compute", "🧮 算术验证"), "set:verify:compute"), btn(mark("emoji", "😀 渐进表情"), "set:verify:emoji")},
-			{btn(mark("joinChannel", "📢 关注频道"), "set:verify:joinChannel"), btn(mark("highDefense", "🛡 高防图片"), "set:verify:highDefense")},
-			{btn(mark("hybrid", "🎲 混合随机"), "set:verify:hybrid"), btn("⚙️ 配置混合池", "hybrid")},
-			{btn("📩 私聊跳转验证："+onOffBadge(guard.VerifyInDM), "set:verify:dm"), btn("🚪 门外审批："+onOffBadge(comm.Entry), "set:toggle:entry")},
-			{btn(mark("off", "❌ 关闭验证"), "set:verify:off"), btn("⬅️ 返回群总览", "home")},
+			{toggleBtn, btn("📩 私聊跳转："+onOffBadge(guard.VerifyInDM), "set:verify:dm")},
+			{btn(fmt.Sprintf("⏱ 超时：%ds", timeoutSec), "set:verify:timeout"), btn(fmt.Sprintf("🎯 尝试：%d次", capCfg.MaxAttempts), "set:verify:attempts")},
+			{btn(fmt.Sprintf("⚡ 防抢点：%dms", capCfg.MinClickMs), "set:verify:minclick"), btn("🚪 门外审批："+onOffBadge(comm.Entry), "set:toggle:entry")},
+			{btn("⬅️ 返回群总览", "home")},
 		}
 		return text, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
 
@@ -1117,34 +1097,80 @@ func (s *Service) applyPanelAction(ctx context.Context, gid, actor int64, member
 			}
 			_ = s.Store.AuditAction(ctx, gid, actor, "GO_SETTINGS", fmt.Sprintf("panel verify_in_dm=%t", guard.VerifyInDM))
 			return "verify", "", nil
-		case "joinChannel":
-			if _, err := s.linkedChannel(ctx, gid); err != nil {
-				return "verify", "当前群未绑定可访问的公开关联频道。", nil
+		case "timeout":
+			cfg, err := s.Store.CaptchaConfig(ctx, gid)
+			if err != nil {
+				return "verify", "", err
 			}
-		case "compute", "emoji", "highDefense", "hybrid", "off":
+			guard, _ := s.Store.AdvancedGuard(ctx, gid)
+			if guard.VerifyInDM {
+				switch cfg.TimeoutPrivateSec {
+				case 120:
+					cfg.TimeoutPrivateSec = 180
+				case 180:
+					cfg.TimeoutPrivateSec = 240
+				case 240:
+					cfg.TimeoutPrivateSec = 300
+				default:
+					cfg.TimeoutPrivateSec = 120
+				}
+			} else {
+				switch cfg.TimeoutGroupSec {
+				case 60:
+					cfg.TimeoutGroupSec = 90
+				case 90:
+					cfg.TimeoutGroupSec = 120
+				case 120:
+					cfg.TimeoutGroupSec = 180
+				default:
+					cfg.TimeoutGroupSec = 60
+				}
+			}
+			if err := s.Store.SaveCaptchaConfig(ctx, gid, cfg); err != nil {
+				return "verify", "", err
+			}
+			return "verify", "", nil
+		case "attempts":
+			cfg, err := s.Store.CaptchaConfig(ctx, gid)
+			if err != nil {
+				return "verify", "", err
+			}
+			cfg.MaxAttempts++
+			if cfg.MaxAttempts > 3 {
+				cfg.MaxAttempts = 1
+			}
+			if err := s.Store.SaveCaptchaConfig(ctx, gid, cfg); err != nil {
+				return "verify", "", err
+			}
+			return "verify", "", nil
+		case "minclick":
+			cfg, err := s.Store.CaptchaConfig(ctx, gid)
+			if err != nil {
+				return "verify", "", err
+			}
+			switch cfg.MinClickMs {
+			case 600:
+				cfg.MinClickMs = 800
+			case 800:
+				cfg.MinClickMs = 1000
+			case 1000:
+				cfg.MinClickMs = 1200
+			default:
+				cfg.MinClickMs = 600
+			}
+			if err := s.Store.SaveCaptchaConfig(ctx, gid, cfg); err != nil {
+				return "verify", "", err
+			}
+			return "verify", "", nil
+		case "dynamic_grid", "off":
 		default:
-			return "verify", "未知验证方式。", nil
+			return "verify", "仅支持动态图九宫格验证。", nil
 		}
 		if err := s.Store.SetGroupOption(ctx, gid, g.Name, "verification", val); err != nil {
 			return "verify", "", err
 		}
 		_ = s.Store.AuditAction(ctx, gid, actor, "GO_SETTINGS", "panel verification="+val)
 		return "verify", "", nil
-
-	case "hybrid":
-		if !permitted(member, "/verification") {
-			return "hybrid", "需要本群「限制成员」管理员权限。", nil
-		}
-		guard, err := s.Store.AdvancedGuard(ctx, gid)
-		if err != nil {
-			return "hybrid", "", err
-		}
-		guard.HybridModes = toggleHybridMode(guard.HybridModes, val)
-		if err := s.Store.SaveAdvancedGuard(ctx, gid, guard); err != nil {
-			return "hybrid", "", err
-		}
-		_ = s.Store.AuditAction(ctx, gid, actor, "GO_SETTINGS", "panel hybrid="+guard.HybridModes)
-		return "hybrid", "", nil
 
 	case "bl":
 		if !permitted(member, "/verification") {
@@ -1532,41 +1558,11 @@ func clipLabel(s string, max int) string {
 	return s
 }
 
-func hybridPoolLabel(modes []string) string {
-	names := make([]string, 0, len(modes))
-	for _, m := range modes {
-		switch m {
-		case "compute":
-			names = append(names, "算术")
-		case "emoji":
-			names = append(names, "表情")
-		case "joinChannel":
-			names = append(names, "关注频道")
-		case "highDefense":
-			names = append(names, "高防图片")
-		}
-	}
-	return strings.Join(names, " / ")
-}
-
 func verifyModeLabel(enabled bool, mode string) string {
-	if !enabled {
+	if !enabled || mode == "off" || mode == "" {
 		return "❌ 已关闭"
 	}
-	switch mode {
-	case "compute":
-		return "✅ 算术验证"
-	case "emoji":
-		return "✅ 渐进表情"
-	case "joinChannel":
-		return "✅ 关注频道"
-	case "highDefense":
-		return "✅ 高防图片"
-	case "hybrid":
-		return "✅ 混合随机"
-	default:
-		return "⚠️ 未配置"
-	}
+	return "✅ 动态图九宫格"
 }
 
 func caseKindLabel(kind string) string {

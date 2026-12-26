@@ -89,7 +89,7 @@ func TestAdvanceEntryCASFailOpenDoesNotStallRealUser(t *testing.T) {
 	var sentDM bool
 	tgSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if strings.HasSuffix(r.URL.Path, "/sendMessage") {
+		if strings.HasSuffix(r.URL.Path, "/sendMessage") || strings.HasSuffix(r.URL.Path, "/sendAnimation") {
 			sentDM = true
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"ok":     true,

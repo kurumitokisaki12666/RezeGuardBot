@@ -14,7 +14,7 @@ import (
 	"github.com/go-sql-driver/mysql"
 )
 
-const Version = "0.3.1"
+const Version = "0.3.2"
 
 type Config struct {
 	Bot struct {

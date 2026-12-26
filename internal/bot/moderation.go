@@ -334,18 +334,17 @@ func (s *Service) command(ctx context.Context, msg *telego.Message) (bool, error
 		}
 	case "/verification":
 		if len(args) != 1 {
-			return reply("用法：/verification compute|emoji|joinChannel|highDefense|hybrid|off")
+			return reply("用法：/verification on|off（统一使用六字符动态图九宫格验证）")
 		}
-		switch args[0] {
-		case "joinChannel":
-			if _, err := s.linkedChannel(ctx, group); err != nil {
-				return reply("需要可访问的关联公开频道。")
-			}
-		case "compute", "emoji", "highDefense", "hybrid", "off":
+		val := args[0]
+		switch val {
+		case "on", "dynamic_grid":
+			val = storage.ModeDynamicGrid
+		case "off":
 		default:
-			return reply("未知验证方式。")
+			return reply("仅支持 /verification on 或 /verification off（唯一模式：六字符彩色动态图 + 3×3 九宫格）。")
 		}
-		if err := s.Store.SetGroupOption(ctx, group, msg.Chat.Title, "verification", args[0]); err != nil {
+		if err := s.Store.SetGroupOption(ctx, group, msg.Chat.Title, "verification", val); err != nil {
 			return true, err
 		}
 	case "/govern":

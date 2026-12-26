@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"html"
-	"math/rand/v2"
 	"strconv"
 	"strings"
 	"time"
@@ -340,53 +339,6 @@ func (s *Service) nightJobs(ctx context.Context, now int64) {
 	}
 }
 
-var validHybridModes = []string{"compute", "emoji", "joinChannel", "highDefense"}
-
-func parseHybridModes(raw string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, part := range strings.Split(raw, ",") {
-		p := strings.TrimSpace(part)
-		for _, valid := range validHybridModes {
-			if p == valid && !seen[p] {
-				seen[p] = true
-				out = append(out, p)
-			}
-		}
-	}
-	if len(out) == 0 {
-		return []string{"compute", "emoji"}
-	}
-	return out
-}
-
-func toggleHybridMode(raw, mode string) string {
-	current := parseHybridModes(raw)
-	var next []string
-	removed := false
-	for _, m := range current {
-		if m == mode {
-			removed = true
-			continue
-		}
-		next = append(next, m)
-	}
-	if !removed {
-		next = append(next, mode)
-	}
-	if len(next) == 0 {
-		next = []string{mode}
-	}
-	return strings.Join(next, ",")
-}
-
-func pickHybridMode(modes []string) string {
-	if len(modes) == 0 {
-		return "compute"
-	}
-	return modes[rand.IntN(len(modes))]
-}
-
 func (s *Service) dryTestSample(ctx context.Context, group int64, sample string) (string, error) {
 	guard, err := s.Store.AdvancedGuard(ctx, group)
 	if err != nil {
@@ -579,12 +531,7 @@ func (s *Service) handleCopyCfg(ctx context.Context, msg *telego.Message, args [
 	}
 	mode := "off"
 	if g.Verify {
-		mode = g.Mode
-	}
-	if mode == "joinChannel" {
-		if _, err := s.linkedChannel(ctx, group); err != nil {
-			mode = "compute"
-		}
+		mode = storage.ModeDynamicGrid
 	}
 	controls, err := s.Store.Controls(ctx, src)
 	if err != nil {

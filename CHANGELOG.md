@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.3.2
+
+### Added
+- 新增纯 Go 动态验证码包 `internal/captcha`（`generator.go`、`options.go`、`token.go`、`pool.go`）：
+  - **6 字符彩色多帧动态 GIF**（240×90，6 帧时序遮挡 + 位移 + 彩色噪点/干扰线，单帧截图无法读全 6 位字符，零外部 TTF/CGO 依赖）。
+  - **3×3 九宫格整串选项**（1 正确 + 8 干扰，强制两两汉明距离 ≥ 2、打散相同首尾字符、随机洗牌）。
+  - **17 字节不透明 `callback_data`**（`v:<nonce8>:<opt6>`），Redis 存储 `{chat_id, user_id, verify_id, is_correct}`，TTL=超时+30s，先 Peek 校验本人身份再原子 `GET+DEL` 消费防重放。
+  - **预生成验证码池**（默认池深 `100`，后台异步补充；池空时降级限流现场生成，统计池水位与耗时）。
+- 新增防抢点（默认 `600ms`，严苛档固定 `1000ms`）、默认最多 `2` 次尝试（可配 `1–3` 次）、答错立即换图换选项、以及**单用户单群 24h 持久化验证预算**（默认累计失败 `6` 次移出并冷却 24 小时，重启不失效）。
+- Phase 1 黑名单中置信命中自动升级为**严苛动态九宫格**（2 次机会 + 1000ms 防抢点）。
+
+### Changed
+- 所有入群验证（普通入群、私聊跳转出题、门外审批、`chat_join_request` 与 `/reverify`）统一收口为「六字符彩色动态图 + 3×3 九宫格」。
+- 群内默认超时 `120s`，私聊跳转默认超时 `180s`；保留「管理员直接通过（`rva:`）」与「申诉入口」。
+- 管理面板验证页移除模式选择，仅保留开关、出题位置（群内/私聊跳转）、超时秒数、最大尝试次数、防抢点毫秒数、门外审批开关。
+
+### Removed
+- 彻底移除算术（`compute`）、表情（`emoji`）、关注频道（`joinChannel`）、私聊按钮（`privateButton`）、高防静态图（`highDefense`）、混合随机（`hybrid`）及其实现文件 `internal/bot/keypad.go` 与混合池配置 UI。
+
+### Migration
+- 新增表：`group_captcha_config`、`verify_budget`、`reze_migration_backup_v032`；`reze_verify` 新增列 `sent_at_ms`、`attempts`、`max_attempts`、`min_click_ms`、`delivery_mode`。
+- 一次性幂等迁移 `migrate-v032-dynamic-grid`：先将 `groupinfo.captchaMode` 原值备份至 `reze_migration_backup_v032`，再统一更新为 `'dynamic_grid'`（保留 `intoGroupCheckFlag` 与 `verify_in_dm` 原值）。
+- 启动时自动扫描 `reze_verify` 中旧模式待验证记录，删除旧卡片、标记 `'migrated_cancelled'` 并向仍在群内成员重发动态九宫格新卡。
+- **回滚提示**：若需回退至 `<= v0.3.1` 旧镜像，旧代码不认识 `'dynamic_grid'`，请**先**用 `reze_migration_backup_v032` 还原 `groupinfo.captchaMode`，**再**启动旧镜像。
+
+### Fixed
+- 修复非本人点击验证按钮可能误消耗/破坏目标用户验证状态的问题（先 Peek 校验 `From.ID` 再原子消费）。
+
 ## 0.3.1
 
 ### Added

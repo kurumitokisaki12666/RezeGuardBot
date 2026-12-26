@@ -25,6 +25,10 @@ func (m MySQL) migrateQueues(ctx context.Context) error {
 	if err := m.ensureColumn(ctx, "group_advanced_guard", "auto_warn", "BOOLEAN NOT NULL DEFAULT FALSE"); err != nil {
 		return err
 	}
+	_, _ = m.DB.ExecContext(ctx, "ALTER TABLE reze_verify MODIFY COLUMN state VARCHAR(24) NOT NULL DEFAULT 'pending'")
+	if err := m.migrateDynamicGrid(ctx); err != nil {
+		return err
+	}
 	if err := m.migrateAuditCursor(ctx); err != nil {
 		return err
 	}

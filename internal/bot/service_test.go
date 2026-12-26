@@ -44,14 +44,12 @@ func TestAppealRestrictionIdentity(t *testing.T) {
 }
 
 func TestOrdinaryVerificationModes(t *testing.T) {
-	for _, mode := range []string{"compute", "emoji", "joinChannel"} {
-		if !isOrdinaryMode(mode) {
-			t.Fatalf("expected %s to be ordinary 90s mode", mode)
-		}
+	if !isOrdinaryMode(storage.ModeDynamicGrid) {
+		t.Fatal("expected dynamic_grid to be the unified verification mode")
 	}
-	for _, mode := range []string{"highDefense", "off", ""} {
+	for _, mode := range []string{"compute", "emoji", "joinChannel", "highDefense", "hybrid", "off", ""} {
 		if isOrdinaryMode(mode) {
-			t.Fatalf("did not expect %s to be ordinary 90s mode", mode)
+			t.Fatalf("did not expect legacy mode %s to remain active", mode)
 		}
 	}
 }
@@ -87,11 +85,11 @@ func TestPanelHelpers(t *testing.T) {
 	if got := nextFileMode("ban"); got != "off" {
 		t.Fatalf("ban -> %s", got)
 	}
-	if got := verifyModeLabel(false, "compute"); got != "❌ 已关闭" {
+	if got := verifyModeLabel(false, "dynamic_grid"); got != "❌ 已关闭" {
 		t.Fatalf("disabled label got %q", got)
 	}
-	if got := verifyModeLabel(true, "emoji"); got != "✅ 渐进表情" {
-		t.Fatalf("emoji label got %q", got)
+	if got := verifyModeLabel(true, "dynamic_grid"); got != "✅ 动态图九宫格" {
+		t.Fatalf("dynamic_grid label got %q", got)
 	}
 	if !isGroupAdmin(&telego.ChatMemberOwner{}) || !isGroupAdmin(&telego.ChatMemberAdministrator{}) {
 		t.Fatal("owner/admin should be group admin")
@@ -305,18 +303,6 @@ func TestNightWindowAndCommands(t *testing.T) {
 }
 
 func TestHybridModeHelpersAndServiceMessages(t *testing.T) {
-	defaults := parseHybridModes("")
-	if len(defaults) != 2 || defaults[0] != "compute" || defaults[1] != "emoji" {
-		t.Fatalf("unexpected default hybrid pool: %v", defaults)
-	}
-	toggled := toggleHybridMode("compute,emoji", "highDefense")
-	if toggled != "compute,emoji,highDefense" {
-		t.Fatalf("add mode failed: %s", toggled)
-	}
-	toggled = toggleHybridMode("compute", "compute")
-	if toggled != "compute" {
-		t.Fatalf("must keep at least one mode in pool: %s", toggled)
-	}
 	if !serviceMessage(&telego.Message{GroupChatCreated: true}) {
 		t.Fatal("GroupChatCreated should be detected as service message")
 	}
@@ -326,36 +312,13 @@ func TestHybridModeHelpersAndServiceMessages(t *testing.T) {
 	if !serviceMessage(&telego.Message{ForumTopicCreated: &telego.ForumTopicCreated{}}) {
 		t.Fatal("ForumTopicCreated should be detected as service message")
 	}
-	if verifyModeLabel(true, "hybrid") != "✅ 混合随机" {
-		t.Fatal("hybrid mode label mismatch")
+	if verifyModeLabel(true, "dynamic_grid") != "✅ 动态图九宫格" {
+		t.Fatal("dynamic_grid mode label mismatch")
 	}
-	if !isPrivateChallenge(storage.Verification{Mode: "highDefense"}) || !isPrivateChallenge(storage.Verification{Mode: "compute", Entry: 10}) {
-		t.Fatal("isPrivateChallenge should match highDefense or group-jump entry")
+	if !isPrivateChallenge(storage.Verification{Mode: "manualVerify"}) || !isPrivateChallenge(storage.Verification{Mode: "dynamic_grid", DeliveryMode: "private"}) || !isPrivateChallenge(storage.Verification{Mode: "dynamic_grid", Entry: 10}) {
+		t.Fatal("isPrivateChallenge should match manualVerify, private delivery, or group-jump entry")
 	}
-	if isPrivateChallenge(storage.Verification{Mode: "compute", Entry: 0}) {
-		t.Fatal("in-group compute without entry must not be classified as private challenge")
-	}
-	markup := highChoiceButtons("523455", func(v string) string { return "hk:1:" + v })
-	if len(markup.InlineKeyboard) != 3 {
-		t.Fatalf("expected 3 rows of 2 choice buttons, got %d rows", len(markup.InlineKeyboard))
-	}
-	foundAnswer := false
-	seen := map[string]bool{}
-	for _, row := range markup.InlineKeyboard {
-		if len(row) != 2 {
-			t.Fatalf("expected 2 buttons per row, got %d", len(row))
-		}
-		for _, btn := range row {
-			if len(btn.Text) != 6 || seen[btn.Text] {
-				t.Fatalf("invalid or duplicate choice button %q", btn.Text)
-			}
-			seen[btn.Text] = true
-			if btn.Text == "523455" {
-				foundAnswer = true
-			}
-		}
-	}
-	if !foundAnswer {
-		t.Fatal("highChoiceButtons must include the real answer")
+	if isPrivateChallenge(storage.Verification{Mode: "dynamic_grid", DeliveryMode: "group", Entry: 0}) {
+		t.Fatal("in-group dynamic_grid without entry must not be classified as private challenge")
 	}
 }

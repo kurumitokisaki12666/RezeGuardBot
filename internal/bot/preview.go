@@ -2,69 +2,25 @@ package bot
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"math/rand/v2"
-	"strconv"
 	"strings"
 	"time"
 
+	"github.com/kurumiZafkiel12/RezeGuardBot/internal/captcha"
 	"github.com/mymmrac/telego"
+	"github.com/mymmrac/telego/telegoutil"
 )
 
-var verificationEmojis = []struct{ Icon, Name string }{
-	{"🍎", "苹果"}, {"🐱", "小猫"}, {"🍉", "西瓜"}, {"🚗", "汽车"}, {"🐼", "熊猫"}, {"✈️", "飞机"},
-}
-
-func emojiButtons(data func(int) string) *telego.InlineKeyboardMarkup {
-	order := rand.Perm(len(verificationEmojis))
-	var rows [][]telego.InlineKeyboardButton
-	for i := 0; i < len(order); i += 3 {
-		var row []telego.InlineKeyboardButton
-		for _, index := range order[i : i+3] {
-			row = append(row, telego.InlineKeyboardButton{Text: verificationEmojis[index].Icon, CallbackData: data(index)})
-		}
-		rows = append(rows, row)
-	}
-	return &telego.InlineKeyboardMarkup{InlineKeyboard: rows}
-}
-
-func (s *Service) linkedChannel(ctx context.Context, group int64) (*telego.ChatFullInfo, error) {
-	g, err := s.API.GetChat(ctx, &telego.GetChatParams{ChatID: chat(group)})
-	if err != nil {
-		return nil, err
-	}
-	if g == nil || g.LinkedChatID == 0 {
-		return nil, errors.New("linked channel required")
-	}
-	c, err := s.API.GetChat(ctx, &telego.GetChatParams{ChatID: chat(g.LinkedChatID)})
-	if err != nil {
-		return nil, err
-	}
-	if c == nil || c.Type != telego.ChatTypeChannel || c.Username == "" {
-		return nil, errors.New("linked public channel required")
-	}
-	return c, nil
-}
-
 type previewSession struct {
-	expires time.Time
-	message int
-	nonce   string
-	answer  int
-	digits  string
-	guess   string
+	expires  time.Time
+	message  int
+	nonce    string
+	answer   string
+	sentAtMs int64
+	optIDs   []string
 }
 
 func (s *Service) previewMenu(ctx context.Context, user int64) error {
-	_, err := s.API.SendMessage(ctx, &telego.SendMessageParams{
-		ChatID: chat(user), Text: "验证方式预览。请选择一种方式体验。",
-		ReplyMarkup: &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{
-			{{Text: "🧮 算术验证", CallbackData: "pv:compute"}, {Text: "😀 渐进表情", CallbackData: "pv:emoji"}},
-			{{Text: "📢 关注频道", CallbackData: "pv:channel"}, {Text: "🛡 高防图片", CallbackData: "pv:keypad"}},
-		}},
-	})
-	return err
+	return s.previewQuestion(ctx, user)
 }
 
 func (s *Service) previewCallback(ctx context.Context, q *telego.CallbackQuery) error {
@@ -75,12 +31,9 @@ func (s *Service) previewCallback(ctx context.Context, q *telego.CallbackQuery) 
 	answer := "请使用最新的预览题。"
 	var err error
 	switch op {
-	case "menu":
-		err = s.previewMenu(ctx, q.From.ID)
-		answer = "已打开验证预览菜单。"
-	case "compute", "emoji", "channel", "keypad":
-		err = s.previewQuestion(ctx, q.From.ID, op)
-		answer = "已打开预览。"
+	case "menu", "dynamic":
+		err = s.previewQuestion(ctx, q.From.ID)
+		answer = "已生成动态九宫格预览题。"
 	default:
 		nonce, value, ok := strings.Cut(op, ":")
 		if ok {
@@ -93,48 +46,43 @@ func (s *Service) previewCallback(ctx context.Context, q *telego.CallbackQuery) 
 	return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: answer, ShowAlert: true})
 }
 
-func (s *Service) previewQuestion(ctx context.Context, user int64, mode string) error {
-	now := time.Now()
-	p := previewSession{expires: now.Add(ordinaryWindow), nonce: strconv.FormatUint(rand.Uint64(), 36)}
-	rows := [][]telego.InlineKeyboardButton{}
-	button := func(label, value string) telego.InlineKeyboardButton {
-		return telego.InlineKeyboardButton{Text: label, CallbackData: "pv:" + p.nonce + ":" + value}
+func (s *Service) previewQuestion(ctx context.Context, user int64) error {
+	ch, err := s.CaptchaPool.Acquire(ctx)
+	if err != nil {
+		return err
 	}
-	var prompt string
-	switch mode {
-	case "compute":
-		a, b := 2+rand.IntN(12), 2+rand.IntN(12)
-		p.answer = a + b
-		choices := []int{p.answer, p.answer - 1, p.answer + 2, p.answer + 3}
-		rand.Shuffle(len(choices), func(i, j int) { choices[i], choices[j] = choices[j], choices[i] })
-		row := []telego.InlineKeyboardButton{}
-		for _, v := range choices {
-			value := strconv.Itoa(v)
-			row = append(row, button(value, value))
+	now := time.Now()
+	p := previewSession{
+		expires: now.Add(2 * time.Minute),
+		answer:  ch.Answer,
+		nonce:   strings.ReplaceAll(time.Now().Format("150405.000"), ".", ""),
+	}
+	if len(p.nonce) > 8 {
+		p.nonce = p.nonce[len(p.nonce)-8:]
+	}
+	rows := make([][]telego.InlineKeyboardButton, 0, 3)
+	for i := 0; i < len(ch.Options); i += 3 {
+		end := min(i+3, len(ch.Options))
+		row := make([]telego.InlineKeyboardButton, 0, end-i)
+		for j := i; j < end; j++ {
+			opt := ch.Options[j]
+			tag := "0"
+			if opt == ch.Answer {
+				tag = "ok"
+			}
+			row = append(row, telego.InlineKeyboardButton{
+				Text:         opt,
+				CallbackData: "pv:" + p.nonce + ":" + tag + string(byte('a'+j)),
+			})
 		}
 		rows = append(rows, row)
-		prompt = fmt.Sprintf("预览 · 算术验证\n%d + %d = ?", a, b)
-	case "emoji":
-		p.answer = rand.IntN(len(verificationEmojis))
-		prompt = "预览 · 渐进表情\n请点选「" + verificationEmojis[p.answer].Name + "」。"
-		rows = emojiButtons(func(i int) string { return button("", strconv.Itoa(i)).CallbackData }).InlineKeyboard
-	case "channel":
-		prompt = "预览 · 关注关联频道\n正式验证会核验成员是否已关注群关联频道。"
-		rows = append(rows, []telego.InlineKeyboardButton{button("模拟完成验证", "0")})
-	case "keypad":
-		p.expires = now.Add(highChallenge)
-		p.digits = fmt.Sprintf("%06d", 100000+rand.IntN(900000))
-		prompt = "预览 · 高防图片验证\n请在 120 秒内点选图片中显示的 6 位数字："
-		rows = highChoiceButtons(p.digits, func(value string) string { return button("", value).CallbackData }).InlineKeyboard
 	}
-	var msg *telego.Message
-	var err error
-	markup := &telego.InlineKeyboardMarkup{InlineKeyboard: rows}
-	if mode == "keypad" {
-		msg, err = s.sendKeypad(ctx, user, p.digits, prompt, markup)
-	} else {
-		msg, err = s.API.SendMessage(ctx, &telego.SendMessageParams{ChatID: chat(user), Text: prompt, ReplyMarkup: markup})
-	}
+	msg, err := s.API.SendAnimation(ctx, &telego.SendAnimationParams{
+		ChatID:      chat(user),
+		Animation:   telegoutil.FileFromBytes(ch.GIF, "preview.gif"),
+		Caption:     "🧪 预览 · 六字符彩色动态图 + 3×3 九宫格\n请在 120 秒内看清全部 6 位字符后点选正确选项（600ms 内抢点计失败）：",
+		ReplyMarkup: &telego.InlineKeyboardMarkup{InlineKeyboard: rows},
+	})
 	if err != nil {
 		return err
 	}
@@ -142,6 +90,7 @@ func (s *Service) previewQuestion(ctx context.Context, user int64, mode string) 
 		return nil
 	}
 	p.message = msg.MessageID
+	p.sentAtMs = time.Now().UnixMilli()
 	s.previewMu.Lock()
 	defer s.previewMu.Unlock()
 	if s.previews == nil {
@@ -150,12 +99,6 @@ func (s *Service) previewQuestion(ctx context.Context, user int64, mode string) 
 	for id, old := range s.previews {
 		if !now.Before(old.expires) {
 			delete(s.previews, id)
-		}
-	}
-	if len(s.previews) >= 1024 {
-		for id := range s.previews {
-			delete(s.previews, id)
-			break
 		}
 	}
 	s.previews[user] = p
@@ -167,37 +110,19 @@ func (s *Service) previewAnswer(user int64, message int, nonce, value string) st
 	defer s.previewMu.Unlock()
 	p, ok := s.previews[user]
 	if !ok || p.message != message || p.nonce != nonce || !time.Now().Before(p.expires) {
-		return "预览已过期，请重新选择。"
+		return "预览已过期，请重新打开。"
 	}
-	if p.digits != "" {
-		if len(value) == len(p.digits) {
-			if value != p.digits {
-				return "答案有误，请重新核对图片。"
-			}
-			delete(s.previews, user)
-			return "✅ 预览通过。群权限保持原状。"
-		}
-		if value == "c" {
-			p.guess = ""
-			s.previews[user] = p
-			return "已清除输入。"
-		}
-		if len(value) != 1 || value[0] < '0' || value[0] > '9' {
-			return "按键无效。"
-		}
-		p.guess += value
-		if len(p.guess) < len(p.digits) {
-			s.previews[user] = p
-			return fmt.Sprintf("已输入 %d 位。", len(p.guess))
-		}
-		if p.guess != p.digits {
-			p.guess = ""
-			s.previews[user] = p
-			return "验证码有误，请重试。"
-		}
-	} else if value != strconv.Itoa(p.answer) {
-		return "答案有误，请重试。"
+	if p.sentAtMs > 0 && time.Now().UnixMilli()-p.sentAtMs < 600 {
+		delete(s.previews, user)
+		return "触发防抢点（<600ms），本次计失败。请重新预览。"
+	}
+	if !strings.HasPrefix(value, "ok") {
+		delete(s.previews, user)
+		return "选择有误，正式验证会立即更换新动态图。"
 	}
 	delete(s.previews, user)
 	return "✅ 预览通过。群权限保持原状。"
 }
+
+// Keep unused import check clean when captcha package is referenced.
+var _ = captcha.CodeLength

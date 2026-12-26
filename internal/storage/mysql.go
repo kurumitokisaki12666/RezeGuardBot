@@ -15,7 +15,7 @@ import (
 
 type MySQL struct{ DB *sql.DB }
 
-const verifyFields = "id,group_id,user_id,joined_at,deadline,mute_until,mode,display_name,state,answer,prompt_id,entry_id"
+const verifyFields = "id,group_id,user_id,joined_at,deadline,mute_until,mode,display_name,state,answer,prompt_id,entry_id,sent_at_ms,attempts,max_attempts,min_click_ms,delivery_mode"
 const caseFields = "id,group_id,user_id,until_at,created_at,source_key,kind,reason,display_name,state,COALESCE(actor,0)"
 
 func (m MySQL) CheckLegacy(ctx context.Context) error {
@@ -75,6 +75,7 @@ func (m MySQL) Initialize(ctx context.Context) error {
 	schema = append(schema, raidSchema...)
 	schema = append(schema, advancedSchema...)
 	schema = append(schema, blacklistSchema...)
+	schema = append(schema, captchaSchema...)
 	for _, ddl := range schema {
 		if _, err := m.DB.ExecContext(ctx, ddl); err != nil {
 			return err
@@ -193,9 +194,20 @@ func (m MySQL) LogChannel(ctx context.Context, group int64) (int64, error) {
 }
 
 func (m MySQL) Begin(ctx context.Context, v Verification) (Verification, bool, error) {
+	if v.MaxAttempts <= 0 {
+		v.MaxAttempts = 2
+	}
+	if v.MinClickMs <= 0 {
+		v.MinClickMs = 600
+	}
+	if v.DeliveryMode == "" {
+		v.DeliveryMode = "group"
+	}
 	res, err := m.DB.ExecContext(ctx, `INSERT IGNORE INTO reze_verify
-		(group_id,user_id,joined_at,deadline,mute_until,mode,display_name,answer) VALUES(?,?,?,?,?,?,?,?)`,
-		v.Group, v.User, v.Joined, v.Deadline, v.MuteUntil, v.Mode, clip(v.Name, 180), v.Answer)
+		(group_id,user_id,joined_at,deadline,mute_until,mode,display_name,answer,sent_at_ms,attempts,max_attempts,min_click_ms,delivery_mode)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		v.Group, v.User, v.Joined, v.Deadline, v.MuteUntil, v.Mode, clip(v.Name, 180), v.Answer,
+		v.SentAtMs, v.Attempts, v.MaxAttempts, v.MinClickMs, v.DeliveryMode)
 	if err != nil {
 		return v, false, err
 	}
@@ -212,7 +224,8 @@ type scanner interface{ Scan(...any) error }
 
 func readVerification(row scanner) (Verification, error) {
 	var v Verification
-	err := row.Scan(&v.ID, &v.Group, &v.User, &v.Joined, &v.Deadline, &v.MuteUntil, &v.Mode, &v.Name, &v.State, &v.Answer, &v.Prompt, &v.Entry)
+	err := row.Scan(&v.ID, &v.Group, &v.User, &v.Joined, &v.Deadline, &v.MuteUntil, &v.Mode, &v.Name, &v.State, &v.Answer, &v.Prompt, &v.Entry,
+		&v.SentAtMs, &v.Attempts, &v.MaxAttempts, &v.MinClickMs, &v.DeliveryMode)
 	return v, err
 }
 

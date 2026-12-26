@@ -6,13 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/rand/v2"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/blacklist"
+	"github.com/kurumiZafkiel12/RezeGuardBot/internal/captcha"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/config"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/storage"
 	"github.com/mymmrac/telego"
@@ -22,28 +22,34 @@ import (
 const ordinaryWindow = 90 * time.Second
 
 type Service struct {
-	CAS         CAS
-	Blacklist   *blacklist.Fusion
-	API         *telego.Bot
-	Store       storage.Repository
-	Sessions    storage.Sessions
-	Config      config.Config
-	Log         *slog.Logger
-	Username    string
-	SelfID      int64
-	memberMu    [64]sync.Mutex
-	groupLockMu sync.Mutex
-	reportMu    sync.Mutex
-	scanSlots   chan struct{}
-	scanOnce    sync.Once
-	previewMu   sync.Mutex
-	previews    map[int64]previewSession
-	wizardMu    sync.Mutex
-	wizards     map[int64]panelWizard
-	panelMu       sync.Mutex
-	lastPanel     map[int64]int
-	repeatMu      sync.Mutex
-	repeatContact map[string]repeatContactEntry
+	CAS            CAS
+	Blacklist      *blacklist.Fusion
+	CaptchaPool    *captcha.Pool
+	CaptchaTokens  captcha.TokenStore
+	API            *telego.Bot
+	Store          storage.Repository
+	Sessions       storage.Sessions
+	Config         config.Config
+	Log            *slog.Logger
+	Username       string
+	SelfID         int64
+	memberMu       [64]sync.Mutex
+	groupLockMu    sync.Mutex
+	reportMu       sync.Mutex
+	scanSlots      chan struct{}
+	scanOnce       sync.Once
+	previewMu      sync.Mutex
+	previews       map[int64]previewSession
+	wizardMu       sync.Mutex
+	wizards        map[int64]panelWizard
+	panelMu        sync.Mutex
+	lastPanel      map[int64]int
+	repeatMu       sync.Mutex
+	repeatContact  map[string]repeatContactEntry
+	gridMu         sync.Mutex
+	gridBatches    map[int64]activeGridBatch
+	captchaMemOnce sync.Once
+	captchaMem     *captcha.MemTokenStore
 }
 
 func chat(id int64) telego.ChatID { return telego.ChatID{ID: id} }
@@ -118,9 +124,7 @@ func (s *Service) join(ctx context.Context, group, joined int64, user telego.Use
 	if err != nil || !policy.Verify {
 		return err
 	}
-	switch policy.Mode {
-	case "compute", "highDefense", "emoji", "joinChannel", "hybrid":
-	default:
+	if policy.Mode == "off" || policy.Mode == "" {
 		return nil
 	}
 	if trusted, err := s.Store.Trusted(ctx, group, user.ID); err != nil || trusted {
@@ -145,6 +149,13 @@ func (s *Service) join(ctx context.Context, group, joined int64, user telego.Use
 		}
 	}
 	strictCaptcha := blResp.Decision == blacklist.DecisionStrictCaptcha
+	capCfg, _ := s.Store.CaptchaConfig(ctx, group)
+	if capCfg.TimeoutGroupSec <= 0 {
+		capCfg = storage.DefaultCaptchaConfig()
+	}
+	if blocked, _ := s.checkBudgetCooldown(ctx, group, user.ID, user.FirstName, joined); blocked {
+		return nil
+	}
 	_, legacyPrompt, err := s.Sessions.LegacyCaptcha(ctx, group, user.ID)
 	if err != nil || legacyPrompt != 0 {
 		return err
@@ -155,13 +166,10 @@ func (s *Service) join(ctx context.Context, group, joined int64, user telego.Use
 	}
 	earlier, err := s.Store.Active(ctx, group, user.ID)
 	if err == nil && earlier.Joined >= joined {
-		if earlier.Joined == joined && earlier.State == "pending" && earlier.Entry == 0 && earlier.Prompt == 0 && (earlier.Mode == "highDefense" || guard.VerifyInDM) {
+		if earlier.Joined == joined && earlier.State == "pending" && earlier.Entry == 0 && earlier.Prompt == 0 && guard.VerifyInDM {
 			current, err := s.member(ctx, group, user.ID)
 			if err != nil || !owns(storage.Case{Kind: "mute", Until: earlier.MuteUntil}, current) {
 				return err
-			}
-			if earlier.Mode == "highDefense" {
-				return s.sendHighEntry(ctx, earlier)
 			}
 			return s.sendPrivateJumpEntry(ctx, earlier)
 		}
@@ -174,92 +182,47 @@ func (s *Service) join(ctx context.Context, group, joined int64, user telego.Use
 	if err != nil || member.MemberStatus() != telego.MemberStatusMember {
 		return err
 	}
-	chosenMode := policy.Mode
+
+	maxAttempts := capCfg.MaxAttempts
+	minClickMs := capCfg.MinClickMs
 	if strictCaptcha {
-		// Phase 1 routes medium-confidence blacklist hits to existing highDefense captcha.
-		chosenMode = "highDefense"
-	} else if chosenMode == "hybrid" {
-		pool := parseHybridModes(guard.HybridModes)
-		chosenMode = pickHybridMode(pool)
-		if chosenMode == "joinChannel" {
-			if _, chErr := s.linkedChannel(ctx, group); chErr != nil {
-				chosenMode = "compute"
-				for _, m := range pool {
-					if m != "joinChannel" {
-						chosenMode = m
-						break
-					}
-				}
-			}
-		}
+		// Phase 2: medium-confidence blacklist hits automatically upgrade to strict dynamic grid.
+		maxAttempts = 2
+		minClickMs = 1000
 	}
-	if chosenMode == "highDefense" {
-		return s.joinHigh(ctx, group, joined, user)
-	}
+	deliveryMode := "group"
+	window := time.Duration(capCfg.TimeoutGroupSec) * time.Second
 	if guard.VerifyInDM {
-		if chosenMode == "joinChannel" {
-			if _, err := s.linkedChannel(ctx, group); err != nil {
-				s.Log.Warn("linked channel verification unavailable", "group", group)
-				return nil
-			}
-		}
-		return s.joinPrivateJump(ctx, group, joined, user, chosenMode)
+		deliveryMode = "private"
+		window = time.Duration(capCfg.TimeoutPrivateSec) * time.Second
 	}
-	a, b := 2+rand.IntN(8), 2+rand.IntN(8)
-	answer := a + b
-	if chosenMode == "emoji" {
-		answer = rand.IntN(len(verificationEmojis))
-	}
-	var channel *telego.ChatFullInfo
-	if chosenMode == "joinChannel" {
-		channel, err = s.linkedChannel(ctx, group)
-		if err != nil {
-			s.Log.Warn("linked channel verification unavailable", "group", group)
-			return nil
-		}
-	}
-	muteUntil := deadline(ordinaryWindow + 2*time.Minute)
+	muteUntil := deadline(window + 2*time.Minute)
 	v, began, err := s.Store.Begin(ctx, storage.Verification{
-		Group: group, User: user.ID, Joined: joined, Deadline: deadline(ordinaryWindow),
-		MuteUntil: muteUntil, Mode: chosenMode, Name: user.FirstName, Answer: answer,
+		Group: group, User: user.ID, Joined: joined, Deadline: deadline(window),
+		MuteUntil: muteUntil, Mode: storage.ModeDynamicGrid, Name: user.FirstName,
+		MaxAttempts: maxAttempts, MinClickMs: minClickMs, DeliveryMode: deliveryMode,
 	})
 	if err != nil || !began {
 		return err
 	}
 	if err := s.mute(ctx, group, user.ID, muteUntil, false); err != nil {
-		s.Log.Warn("ordinary verification restriction not confirmed", "group", group, "session", v.ID, "telegram_code", code(err))
+		s.Log.Warn("verification restriction not confirmed", "group", group, "session", v.ID, "telegram_code", code(err))
 		return s.Store.FinishVerification(ctx, v.ID, "cancelled")
 	}
-	choices := []int{v.Answer - 1, v.Answer, v.Answer + 2}
-	rand.Shuffle(len(choices), func(i, j int) { choices[i], choices[j] = choices[j], choices[i] })
-	buttons := make([]telego.InlineKeyboardButton, 0, len(choices))
-	for _, choice := range choices {
-		buttons = append(buttons, telego.InlineKeyboardButton{Text: strconv.Itoa(choice),
-			CallbackData: fmt.Sprintf("rv:%d:%d", v.ID, choice)})
+	if deliveryMode == "private" {
+		return s.sendPrivateJumpEntry(ctx, v)
 	}
-	prompt := fmt.Sprintf("💣 %s，欢迎～先在 90 秒内答完这道题再发言哦：%d + %d = ?", user.FirstName, a, b)
-	markup := keyboard(buttons...)
-	if chosenMode == "emoji" {
-		prompt = fmt.Sprintf("💣 %s，欢迎～请在 90 秒内点选「%s」，答对就放你进去聊天。", user.FirstName, verificationEmojis[answer].Name)
-		markup = emojiButtons(func(value int) string { return fmt.Sprintf("rv:%d:%d", v.ID, value) })
-	}
-	if chosenMode == "joinChannel" {
-		prompt = fmt.Sprintf("💣 %s，欢迎～请在 90 秒内关注关联频道并点击完成验证哦。", user.FirstName)
-		markup = keyboard(telego.InlineKeyboardButton{Text: "📢 关注频道", URL: "https://t.me/" + channel.Username},
-			telego.InlineKeyboardButton{Text: "✅ 完成验证", CallbackData: fmt.Sprintf("rv:%d:%d", v.ID, answer)})
-	}
-	markup.InlineKeyboard = append(markup.InlineKeyboard, []telego.InlineKeyboardButton{
-		{Text: "👮 管理员直接通过", CallbackData: fmt.Sprintf("rva:%d", v.ID)},
-	})
-	sent, err := s.API.SendMessage(ctx, &telego.SendMessageParams{ChatID: chat(group), Text: prompt, ReplyMarkup: markup})
+	caption := fmt.Sprintf("💣 %s，欢迎～请在 %d 秒内看清动态图中的 6 位彩色字符，点选正确选项（共 %d 次机会）：",
+		user.FirstName, int(window.Seconds()), maxAttempts)
+	sent, sentAtMs, err := s.sendDynamicChallenge(ctx, v, group, caption, true)
 	if err != nil || sent == nil {
-		s.Log.Warn("verification prompt not confirmed", "group", group, "session", v.ID, "telegram_code", code(err))
+		s.Log.Warn("dynamic verification prompt not confirmed", "group", group, "session", v.ID, "telegram_code", code(err))
 		if current, lookupErr := s.member(ctx, group, user.ID); lookupErr == nil && ownsVerificationMute(v, current) {
 			_ = s.mute(ctx, group, user.ID, 0, true)
 		}
 		return s.Store.FinishVerification(ctx, v.ID, "cancelled")
 	}
-	return s.Store.SavePrompt(ctx, v.ID, sent.MessageID)
+	return s.Store.SaveVerifySentAt(ctx, v.ID, sentAtMs, sent.MessageID)
 }
 
 func (s *Service) adminApproveVerify(ctx context.Context, q *telego.CallbackQuery, id int64) (string, error) {
@@ -319,80 +282,6 @@ func (s *Service) adminApproveVerify(ctx context.Context, q *telego.CallbackQuer
 	return "✅ 已由管理员直接通过验证。", nil
 }
 
-func (s *Service) verify(ctx context.Context, query *telego.CallbackQuery, id int64, answer int) (string, error) {
-	v, err := s.Store.Verification(ctx, id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "验证已失效。", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	defer s.lock(v.Group, v.User)()
-	v, err = s.Store.Verification(ctx, id)
-	if err != nil {
-		return "", err
-	}
-	latest, err := s.Store.Active(ctx, v.Group, v.User)
-	if err != nil {
-		return "", err
-	}
-	origin := v.Group
-	if isPrivateChallenge(v) {
-		origin = v.User
-	}
-	if query.From.ID != v.User || query.Message.GetChat().ID != origin || query.Message.GetMessageID() != v.Prompt ||
-		latest.ID != v.ID || !s.Config.AllowsGroup(strconv.FormatInt(v.Group, 10)) {
-		return "验证已失效或不属于你。", nil
-	}
-	if v.State == "releasing" {
-		return s.finishVerificationRelease(ctx, v, origin)
-	}
-	if v.State != "pending" || time.Now().Unix() >= v.Deadline {
-		return "验证已失效或不属于你。", nil
-	}
-	policy, err := s.Store.Group(ctx, v.Group)
-	if err != nil {
-		return "", err
-	}
-	if !policy.Verify || (policy.Mode != v.Mode && policy.Mode != "hybrid") {
-		return "本群验证设置已有变更。", nil
-	}
-	if answer != v.Answer || (v.Mode == "highDefense" && v.Answer >= 100000) {
-		return "答案有误。", nil
-	}
-	if v.Mode == "joinChannel" {
-		channel, err := s.linkedChannel(ctx, v.Group)
-		if err != nil {
-			return "目前无法核验关联频道。", nil
-		}
-		member, err := s.member(ctx, channel.ID, v.User)
-		if err != nil {
-			return "", err
-		}
-		if !member.MemberIsMember() {
-			return "请先关注本群关联频道。", nil
-		}
-	}
-	if v.MuteUntil > 0 {
-		return s.beginVerificationRelease(ctx, v, origin)
-	}
-	if err := s.Store.FinishVerification(ctx, v.ID, "verified"); err != nil {
-		return "", err
-	}
-	_ = s.API.DeleteMessage(ctx, &telego.DeleteMessageParams{ChatID: chat(origin), MessageID: v.Prompt})
-	if v.Entry > 0 {
-		_ = s.API.DeleteMessage(ctx, &telego.DeleteMessageParams{ChatID: chat(v.Group), MessageID: v.Entry})
-	}
-	if origin == v.User {
-		label := fmt.Sprintf("群 %d", v.Group)
-		if g, gErr := s.Store.Group(ctx, v.Group); gErr == nil {
-			label = groupDisplayName(g.Name, v.Group)
-		}
-		_ = s.sendText(ctx, v.User, fmt.Sprintf("✅ 验证通过！你在「%s」的发言限制已解除，现在可以回到群里聊天啦～", label))
-	}
-	return "✅ 验证通过。", nil
-}
-
 func (s *Service) timeout(ctx context.Context, id int64) error {
 	v, err := s.Store.Verification(ctx, id)
 	if err != nil {
@@ -419,15 +308,12 @@ func (s *Service) timeout(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	modeAllowed := v.Mode == "manualVerify" || (policy.Verify && (policy.Mode == v.Mode || policy.Mode == "hybrid"))
+	modeAllowed := v.Mode == storage.ModeManualVerify || (policy.Verify && (policy.Mode == v.Mode || v.Mode == storage.ModeDynamicGrid))
 	if latest.ID != v.ID || !modeAllowed {
 		return s.Store.FinishVerification(ctx, v.ID, "cancelled")
 	}
-	if v.Mode == "manualVerify" {
+	if v.Mode == storage.ModeManualVerify {
 		return s.timeoutManualVerify(ctx, v)
-	}
-	if v.Mode == "highDefense" {
-		return s.timeoutHigh(ctx, v)
 	}
 	if v.Prompt == 0 && v.Entry == 0 {
 		return s.Store.FinishVerification(ctx, v.ID, "cancelled")
@@ -467,7 +353,7 @@ func (s *Service) timeout(ctx context.Context, id int64) error {
 }
 
 func isOrdinaryMode(mode string) bool {
-	return mode == "compute" || mode == "emoji" || mode == "joinChannel"
+	return mode == storage.ModeDynamicGrid
 }
 
 func (s *Service) confirmTimeoutUpdate(ctx context.Context, event *telego.ChatMemberUpdated) error {
@@ -491,10 +377,11 @@ func (s *Service) confirmTimeoutUpdate(ctx context.Context, event *telego.ChatMe
 }
 
 func (s *Service) finishTimeout(ctx context.Context, v storage.Verification) error {
+	s.revokeGridBatch(ctx, v.ID)
 	penalized, err := s.Store.Penalize(ctx, storage.Case{
 		Group: v.Group, User: v.User, Created: time.Now().Unix(), Source: fmt.Sprintf("verify:%d", v.ID),
-		Kind: "mute", Reason: "入群验证 90 秒超时永久禁言", Name: v.Name,
-	}, v.ID, fmt.Sprintf("💣 %s 90 秒没答完题，拉环已扣——暂时永久静默啦。觉得冤枉就点下面申诉吧。", v.Name))
+		Kind: "mute", Reason: "动态图入群验证超时禁言", Name: v.Name,
+	}, v.ID, fmt.Sprintf("💣 %s 未在规定时间内完成动态图验证，暂时禁言。觉得误伤可点击下方申诉。", v.Name))
 	if err != nil {
 		return err
 	}
@@ -682,6 +569,9 @@ func (s *Service) moderate(ctx context.Context, msg *telego.Message, edited bool
 }
 
 func (s *Service) callback(ctx context.Context, q *telego.CallbackQuery) error {
+	if strings.HasPrefix(q.Data, "v:") {
+		return s.handleDynamicGridCallback(ctx, q)
+	}
 	if strings.HasPrefix(q.Data, "pm:") {
 		return s.panelCallback(ctx, q)
 	}
@@ -701,28 +591,11 @@ func (s *Service) callback(ctx context.Context, q *telego.CallbackQuery) error {
 	}
 	var response string
 	switch parts[0] {
-	case "hk":
-		if len(parts) != 3 {
-			return nil
-		}
-		response, err = s.highKey(ctx, q, id, parts[2])
 	case "rva":
 		if len(parts) != 2 {
 			return nil
 		}
 		response, err = s.adminApproveVerify(ctx, q, id)
-	case "rv":
-		if len(parts) != 3 {
-			return nil
-		}
-		answer, err := strconv.Atoi(parts[2])
-		if err != nil {
-			return nil
-		}
-		response, err = s.verify(ctx, q, id, answer)
-		if err != nil {
-			return err
-		}
 	case "ry", "rn":
 		if len(parts) != 2 {
 			return nil
@@ -739,10 +612,11 @@ func (s *Service) callback(ctx context.Context, q *telego.CallbackQuery) error {
 		}
 		response, err = s.decideReport(ctx, q, id, parts[2])
 	case "re":
-		if len(parts) != 3 {
+		if len(parts) == 4 {
+			response, err = s.entryAnswer(ctx, q, id, parts[2]+":"+parts[3])
+		} else {
 			return nil
 		}
-		response, err = s.entryAnswer(ctx, q, id, parts[2])
 	default:
 		return nil
 	}

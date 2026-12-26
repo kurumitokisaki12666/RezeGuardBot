@@ -20,8 +20,10 @@ type GroupItem struct {
 
 type Verification struct {
 	ID, Group, User, Joined, Deadline, MuteUntil int64
-	Mode, Name, State                            string
+	Mode, Name, State, DeliveryMode              string
 	Answer, Prompt, Entry                        int
+	SentAtMs                                     int64
+	Attempts, MaxAttempts, MinClickMs            int
 }
 
 type Case struct {
@@ -151,6 +153,13 @@ type Repository interface {
 	SetBlacklistPolicy(context.Context, int64, BlacklistPolicy) error
 	IsBlacklistedWhitelisted(context.Context, int64, int64) (bool, error)
 	AddBlacklistWhitelist(context.Context, BlacklistWhitelistEntry) error
+	CaptchaConfig(context.Context, int64) (CaptchaConfig, error)
+	SaveCaptchaConfig(context.Context, int64, CaptchaConfig) error
+	SaveVerifySentAt(context.Context, int64, int64, int) error
+	RecordVerifyAttempt(context.Context, int64, int, int64, int) error
+	VerifyBudget(context.Context, int64, int64) (VerifyBudget, error)
+	IncrementVerifyBudget(context.Context, int64, int64, int64, int) (VerifyBudget, bool, error)
+	PendingLegacyVerifications(context.Context) ([]Verification, error)
 }
 
 type Sessions interface {

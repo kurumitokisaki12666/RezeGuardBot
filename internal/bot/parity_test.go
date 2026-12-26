@@ -1,8 +1,6 @@
 package bot
 
 import (
-	"bytes"
-	"image/png"
 	"strings"
 	"testing"
 	"time"
@@ -11,28 +9,20 @@ import (
 	"github.com/mymmrac/telego"
 )
 
-func TestKeypadPreview(t *testing.T) {
-	img, err := keypadImage("012345")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if decoded, err := png.Decode(bytes.NewReader(img)); err != nil || decoded.Bounds().Dx() != 260 {
-		t.Fatal("invalid keypad PNG", err)
-	}
-	s := &Service{previews: map[int64]previewSession{14: {message: 25, nonce: "one", digits: "012345", expires: time.Now().Add(time.Minute)}}}
-	if got := s.previewAnswer(14, 24, "one", "0"); !strings.Contains(got, "过期") {
+func TestDynamicPreviewSession(t *testing.T) {
+	s := &Service{previews: map[int64]previewSession{
+		14: {message: 25, nonce: "one12345", answer: "AB23CD", sentAtMs: time.Now().Add(-2 * time.Second).UnixMilli(), expires: time.Now().Add(time.Minute)},
+	}}
+	if got := s.previewAnswer(14, 24, "one12345", "oka"); !strings.Contains(got, "过期") {
 		t.Fatal(got)
 	}
-	if got := s.previewAnswer(15, 25, "one", "0"); !strings.Contains(got, "过期") {
+	if got := s.previewAnswer(15, 25, "one12345", "oka"); !strings.Contains(got, "过期") {
 		t.Fatal(got)
 	}
-	for _, digit := range "012345" {
-		result := s.previewAnswer(14, 25, "one", string(digit))
-		if digit == '5' && !strings.Contains(result, "预览通过") {
-			t.Fatal(result)
-		}
+	if got := s.previewAnswer(14, 25, "one12345", "oka"); !strings.Contains(got, "预览通过") {
+		t.Fatal(got)
 	}
-	if got := s.previewAnswer(14, 25, "one", "0"); !strings.Contains(got, "过期") {
+	if got := s.previewAnswer(14, 25, "one12345", "oka"); !strings.Contains(got, "过期") {
 		t.Fatal(got)
 	}
 }

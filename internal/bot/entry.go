@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/blacklist"
+	"github.com/kurumiZafkiel12/RezeGuardBot/internal/captcha"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/storage"
 	"github.com/mymmrac/telego"
 	"github.com/mymmrac/telego/telegoapi"
+	"github.com/mymmrac/telego/telegoutil"
 )
 
 type CAS struct {
@@ -189,15 +191,27 @@ func (s *Service) advanceEntry(ctx context.Context, e storage.Entry, now int64) 
 		_ = s.sendText(ctx, e.DM, fmt.Sprintf("抱歉，你的入群申请被黑名单策略拦截（%s）。如有误判请联系群管理员人工审批。", reason))
 		return s.Store.SetEntry(ctx, e, "denied", now, 0)
 	}
-	values := []int{e.A + e.B - 2, e.A + e.B, e.A + e.B + 3}
-	rand.Shuffle(len(values), func(i, j int) { values[i], values[j] = values[j], values[i] })
-	var buttons []telego.InlineKeyboardButton
-	for _, v := range values {
-		buttons = append(buttons, telego.InlineKeyboardButton{Text: strconv.Itoa(v), CallbackData: fmt.Sprintf("re:%d:%d", e.ID, v)})
+	ch, err := s.CaptchaPool.Acquire(ctx)
+	if err != nil {
+		return s.Store.SetEntry(ctx, e, "screen", min(now+10, e.Expires), 0)
 	}
-	sent, err := s.API.SendMessage(ctx, &telego.SendMessageParams{ChatID: chat(e.DM),
-		Text: fmt.Sprintf("入群验证 · 群 %d\n请选择 %d + %d 的结果。", e.Group, e.A, e.B), ReplyMarkup: keyboard(buttons...)})
+	nonce, callbacks, optIDs, err := captcha.IssueGridTokens(ctx, s.captchaTokenStore(), e.DM, e.User, e.ID, ch.Options, ch.Answer, 5*time.Minute)
+	if err != nil {
+		return s.Store.SetEntry(ctx, e, "screen", min(now+10, e.Expires), 0)
+	}
+	entryCallbacks := make([]string, len(callbacks))
+	for i, cb := range callbacks {
+		entryCallbacks[i] = "re:" + strconv.FormatInt(e.ID, 10) + ":" + strings.TrimPrefix(cb, "v:")
+	}
+	markup := gridMarkup(ch.Options, entryCallbacks, 0)
+	sent, err := s.API.SendAnimation(ctx, &telego.SendAnimationParams{
+		ChatID:      chat(e.DM),
+		Animation:   telegoutil.FileFromBytes(ch.GIF, "verify.gif"),
+		Caption:     fmt.Sprintf("💣 入群审批验证 · 群 %d\n请看清动态图中的 6 位彩色字符，点选正确选项：", e.Group),
+		ReplyMarkup: markup,
+	})
 	if err != nil || sent == nil || sent.MessageID == 0 {
+		captcha.RevokeGridTokens(ctx, s.captchaTokenStore(), nonce, optIDs)
 		if code(err) == 403 {
 			return s.Store.SetEntry(ctx, e, "denied", now, 0)
 		}
@@ -229,7 +243,18 @@ func (s *Service) entryAnswer(ctx context.Context, q *telego.CallbackQuery, id i
 	if latest != id {
 		return "验证已换新。", nil
 	}
-	if raw != strconv.Itoa(e.A+e.B) {
+	nonce, opt, ok := strings.Cut(raw, ":")
+	if !ok {
+		return "验证按钮已失效。", nil
+	}
+	payload, found, err := captcha.ConsumeGridToken(ctx, s.captchaTokenStore(), nonce, opt)
+	if err != nil {
+		return "", err
+	}
+	if !found || payload.UserID != q.From.ID || payload.VerifyID != e.ID {
+		return "验证按钮已失效或已被使用。", nil
+	}
+	if !payload.IsCorrect {
 		return "答案有误。", nil
 	}
 	return "验证通过，正在处理申请。", s.Store.SetEntry(ctx, e, "verified", time.Now().Unix(), e.Prompt)

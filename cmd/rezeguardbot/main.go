@@ -20,6 +20,7 @@ import (
 
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/blacklist"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/bot"
+	"github.com/kurumiZafkiel12/RezeGuardBot/internal/captcha"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/config"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/storage"
 	"github.com/mymmrac/telego"
@@ -160,8 +161,12 @@ func run(ctx context.Context, log *slog.Logger, path, addr string, check bool) e
 		Cache:        redisStore,
 		TotalTimeout: blacklist.DefaultTotalTimeout,
 	}
+	captchaPool := captcha.NewPool(captcha.DefaultPoolDepth)
+	captchaPool.Start(ctx)
 	svc := &bot.Service{API: api, Store: repo, Sessions: redisStore, CAS: cas, Blacklist: fusion,
+		CaptchaPool: captchaPool, CaptchaTokens: redisStore,
 		Config: cfg, Log: log, Username: self.Username, SelfID: self.ID}
+	svc.ReissueMigratedVerifications(startup)
 	svc.RegisterCommands(startup)
 	if cfg.Bot.Mode == "webhook" {
 		return serveWebhook(ctx, startup, svc, addr)
