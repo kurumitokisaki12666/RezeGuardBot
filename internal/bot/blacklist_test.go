@@ -76,6 +76,9 @@ func (f *fakeBlacklistStore) AuditAction(_ context.Context, _, _ int64, action, 
 	f.audits = append(f.audits, action)
 	return nil
 }
+func (f *fakeBlacklistStore) ProfileGuardConfig(_ context.Context, _ int64) (storage.ProfileGuardConfig, error) {
+	return storage.ProfileGuardConfig{}, nil
+}
 
 func TestAdvanceEntryCASFailOpenDoesNotStallRealUser(t *testing.T) {
 	// Mock CAS returning 401 Unauthorized.

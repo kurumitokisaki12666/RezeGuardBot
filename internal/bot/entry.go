@@ -181,6 +181,11 @@ func (s *Service) advanceEntry(ctx context.Context, e storage.Entry, now int64) 
 	if nicknameBlocked(raw, e.First, e.Last) {
 		return s.Store.SetEntry(ctx, e, "denied", now, 0)
 	}
+	pv := s.checkProfileGuard(ctx, e.Group, telego.User{ID: e.User, FirstName: e.First, LastName: e.Last})
+	if pv.Hit && (pv.Action == "ban" || pv.Action == "kick") {
+		_ = s.Store.AuditAction(ctx, e.Group, e.User, "GO_ENTRY_PROFILE_DENY", pv.Reason)
+		return s.Store.SetEntry(ctx, e, "denied", now, 0)
+	}
 	blResp := s.screenBlacklist(ctx, e.Group, e.User, blocked)
 	if blResp.Decision == blacklist.DecisionBlock {
 		reason := blResp.Reason

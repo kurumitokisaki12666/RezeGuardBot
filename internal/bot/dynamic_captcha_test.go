@@ -179,6 +179,9 @@ func (f *fakeDynamicStore) ActiveRaid(_ context.Context, _ int64) (int64, error)
 func (f *fakeDynamicStore) AntiRaidConfig(_ context.Context, _ int64) (storage.AntiRaidConfig, error) {
 	return storage.AntiRaidConfig{Enabled: false}, nil
 }
+func (f *fakeDynamicStore) ProfileGuardConfig(_ context.Context, _ int64) (storage.ProfileGuardConfig, error) {
+	return storage.ProfileGuardConfig{}, nil
+}
 
 type fakeSess struct{ storage.Sessions }
 

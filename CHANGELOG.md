@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.3.5
+
+### Added
+- 新增资料层防护模块 `internal/bot/profile_guard.go` 与存储 `internal/storage/profile_guard.go`：
+  - 在**普通入群**与**门外审批**双入口统一检查：昵称（First/Last Name）、用户名（Username）、Bio（复用 5 分钟 Redis 缓存前移至入群触发）与可选头像（零成本 QR + pHash，失败静默跳过不处罚）。
+  - 昵称/用户名/Bio 全部送入中文反混淆引擎 `detectTextAd`；默认动作 `strict_captcha` 降低误伤，撤销处罚时自动写入 30 天本群资料白名单。
+- 私聊管理面板新增「🪪 资料防护」设置页。
+
+### Changed
+- **编辑消息全链路复检补齐**：移除 `content.go` 矩阵重复检测与 `advanced.go` 重复联系方式检测中的 `!edited` 盲区，并新增 `reze:go:matrixseen:<group>:<msgID>:<hash>` 去重键防止同一编辑重复计数。
+
+### Removed
+- 无。
+
+### Migration
+- 新增表：`group_profile_guard`（默认开启昵称/用户名/Bio、关闭头像、动作 `strict_captcha`）。无破坏性变更。
+
+### Fixed
+- 修复新号先发正常消息（如"你好"）再编辑为广告/矩阵重复文案/图片即可绕过检测的盲区。
+
 ## 0.3.4
 
 ### Added

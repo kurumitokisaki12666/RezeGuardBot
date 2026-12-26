@@ -930,6 +930,35 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 		}
 		return text, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
 
+	case "profile":
+		pg, err := s.Store.ProfileGuardConfig(ctx, gid)
+		if err != nil {
+			return "", nil, err
+		}
+		actText := "严苛验证"
+		switch pg.Action {
+		case "warn_mute":
+			actText = "禁言 1h"
+		case "kick":
+			actText = "踢出"
+		case "ban":
+			actText = "封禁"
+		}
+		text := fmt.Sprintf("<b>🪪 资料层防护 · %s</b>\n\n"+
+			"覆盖普通入群与门外审批双入口：\n"+
+			"• 昵称检查（反混淆引擎）：<b>%s</b>\n"+
+			"• 用户名检查：<b>%s</b>\n"+
+			"• 简介 Bio 检查（5m 缓存）：<b>%s</b>\n"+
+			"• 头像零成本检查（QR + pHash，失败静默跳过）：<b>%s</b>\n"+
+			"• 命中默认动作：<b>%s</b>（撤销自动加 30 天白名单）",
+			title, onOffBadge(pg.CheckName), onOffBadge(pg.CheckUsername), onOffBadge(pg.CheckBio), onOffBadge(pg.CheckAvatar), actText)
+		rows := [][]telego.InlineKeyboardButton{
+			{btn("昵称："+onOffBadge(pg.CheckName), "set:pg:name"), btn("用户名："+onOffBadge(pg.CheckUsername), "set:pg:user")},
+			{btn("Bio："+onOffBadge(pg.CheckBio), "set:pg:bio"), btn("头像："+onOffBadge(pg.CheckAvatar), "set:pg:avatar")},
+			{btn("动作："+actText, "set:pg:action"), btn("⬅️ 返回群总览", "home")},
+		}
+		return text, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
+
 	case "selfcheck":
 		report, err := s.selfCheckReport(ctx, gid)
 		if err != nil {
@@ -1113,8 +1142,8 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 			{btn("🔐 入群验证", "verify"), btn("🔒 防广告与内容锁", "guard")},
 			{btn("🛡️ 反垃圾治理", "spam"), btn("🧾 黑名单融合", "blacklist")},
 			{btn("🚨 Anti-Raid 防爆", "antiraid"), btn("🖼️ 图片识别", "imgscan")},
-			{btn("💬 欢迎语/群规/日志", "content"), btn("🔄 刷新状态", "home")},
-			{{Text: "⬅️ 切换群组", CallbackData: "pm:groups:0"}, {Text: "🏠 返回主页", CallbackData: "pm:home"}},
+			{btn("🪪 资料防护", "profile"), btn("💬 欢迎语/群规/日志", "content")},
+			{btn("🔄 刷新状态", "home"), {Text: "⬅️ 切换群组", CallbackData: "pm:groups:0"}},
 			{{Text: "🗑️ 关闭面板", CallbackData: "pm:close"}},
 		}
 		return text, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
@@ -1352,6 +1381,43 @@ func (s *Service) applyPanelAction(ctx context.Context, gid, actor int64, member
 		}
 		_ = s.Store.AuditAction(ctx, gid, actor, "GO_SETTINGS", "panel imgscan "+val)
 		return "imgscan", "", nil
+
+	case "pg":
+		if !canDecide(member) {
+			return "profile", "需要本群「限制成员」管理员权限。", nil
+		}
+		pg, err := s.Store.ProfileGuardConfig(ctx, gid)
+		if err != nil {
+			return "profile", "", err
+		}
+		switch val {
+		case "name":
+			pg.CheckName = !pg.CheckName
+		case "user":
+			pg.CheckUsername = !pg.CheckUsername
+		case "bio":
+			pg.CheckBio = !pg.CheckBio
+		case "avatar":
+			pg.CheckAvatar = !pg.CheckAvatar
+		case "action":
+			switch pg.Action {
+			case "strict_captcha":
+				pg.Action = "warn_mute"
+			case "warn_mute":
+				pg.Action = "kick"
+			case "kick":
+				pg.Action = "ban"
+			default:
+				pg.Action = "strict_captcha"
+			}
+		default:
+			return "profile", "", nil
+		}
+		if err := s.Store.SaveProfileGuardConfig(ctx, gid, pg); err != nil {
+			return "profile", "", err
+		}
+		_ = s.Store.AuditAction(ctx, gid, actor, "GO_SETTINGS", "panel profile "+val)
+		return "profile", "", nil
 
 	case "guard":
 		guard, err := s.Store.AdvancedGuard(ctx, gid)

@@ -174,6 +174,8 @@ type Repository interface {
 	SpamImageHashes(context.Context, int64, string) ([]SpamImageHash, error)
 	AddSpamImageHash(context.Context, SpamImageHash) error
 	DeleteSpamImageHashBySanction(context.Context, int64) error
+	ProfileGuardConfig(context.Context, int64) (ProfileGuardConfig, error)
+	SaveProfileGuardConfig(context.Context, int64, ProfileGuardConfig) error
 }
 
 type Sessions interface {

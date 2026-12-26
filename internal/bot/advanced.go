@@ -111,7 +111,7 @@ func (s *Service) enforceAdvanced(ctx context.Context, msg *telego.Message, body
 	if guard.BuiltinAds {
 		matched, reason := detectAdvancedAd(msg, body)
 		var prevRepeatIDs []int
-		if !matched && !edited {
+		if !matched {
 			if prev, rep := s.checkRepeatContactSpam(group, user, msg, body, hasLink); rep {
 				matched = true
 				reason = "重复发送引流联系方式"

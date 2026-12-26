@@ -176,6 +176,16 @@ func (s *Service) join(ctx context.Context, group, joined int64, user telego.Use
 		}
 	}
 	strictCaptcha := blResp.Decision == blacklist.DecisionStrictCaptcha
+	pv := s.checkProfileGuard(ctx, group, user)
+	if pv.Hit {
+		handled, pStrict := s.applyProfileVerdict(ctx, group, user, pv, joined)
+		if handled {
+			return nil
+		}
+		if pStrict {
+			strictCaptcha = true
+		}
+	}
 	capCfg, _ := s.Store.CaptchaConfig(ctx, group)
 	if capCfg.TimeoutGroupSec <= 0 {
 		capCfg = storage.DefaultCaptchaConfig()

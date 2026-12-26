@@ -259,8 +259,14 @@ func (s *Service) contentModeration(ctx context.Context, msg *telego.Message, bo
 	}
 	links := messageLinks(msg, body)
 	normalized := strings.ToLower(strings.Join(strings.Fields(norm.NFKC.String(body)), " "))
-	if policy.Matrix && !edited && len([]rune(normalized)) >= 8 && (len(links) > 0 || solicitation.MatchString(normalized)) {
+	if policy.Matrix && len([]rune(normalized)) >= 8 && (len(links) > 0 || solicitation.MatchString(normalized)) {
 		hash := sha256.Sum256([]byte(normalized + "\n" + strings.Join(links, "\n")))
+		if edited && s.Sessions != nil {
+			dedupKey := fmt.Sprintf("reze:go:matrixseen:%d:%d:%x", group, msg.MessageID, hash[:8])
+			if fresh, dErr := s.Sessions.Claim(ctx, dedupKey, 10*time.Minute); dErr == nil && !fresh {
+				return false, nil
+			}
+		}
 		hits, err := s.Sessions.Matrix(ctx, fmt.Sprintf("reze:go:matrix:{%d}:%x", group, hash), user, msg.MessageID)
 		if err != nil {
 			return false, err

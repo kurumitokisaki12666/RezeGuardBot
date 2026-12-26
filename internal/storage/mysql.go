@@ -78,6 +78,7 @@ func (m MySQL) Initialize(ctx context.Context) error {
 	schema = append(schema, captchaSchema...)
 	schema = append(schema, antiRaidSchema...)
 	schema = append(schema, imgScanSchema...)
+	schema = append(schema, profileGuardSchema...)
 	for _, ddl := range schema {
 		if _, err := m.DB.ExecContext(ctx, ddl); err != nil {
 			return err

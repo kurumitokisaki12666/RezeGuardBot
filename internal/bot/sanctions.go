@@ -257,6 +257,9 @@ func (s *Service) releaseCase(ctx context.Context, c storage.Case, state, reason
 		if strings.HasPrefix(c.Source, "img:") {
 			s.undoImageSanctionArtifacts(final, c.ID)
 		}
+		if strings.HasPrefix(c.Source, "profile:") {
+			s.exemptProfile30Days(final, c.Group, c.User, 0)
+		}
 		s.updatePenaltyCards(final, c.ID, fmt.Sprintf("✅ %s 的处罚已被管理员撤销。", c.Name))
 	case "expired":
 		s.updatePenaltyCards(final, c.ID, fmt.Sprintf("⏱ %s 的临时处罚已到期解除。", c.Name))
