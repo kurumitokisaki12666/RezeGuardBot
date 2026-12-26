@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.3.6
+
+### Added
+- **跨群封禁同步（GlobalBan 闭环）**：
+  - 支持管理员显式绑定同一 `federation_id` 并独立开关 `sync_ban` / `sync_unban`（默认**关闭**，绝不强行跨无关群连坐）。
+  - 源群封禁时写入 `globalban`（`status='active'`）并向同联邦其他授权群广播封禁；任一授权群一键撤销或申诉通过时标记 `globalban.status='revoked'` 并广播解封。
+- **拦截统计与误杀代理指标视图**（`internal/bot/stats.go`、`internal/storage/stats.go`）：
+  - 私聊管理面板新增「📊 数据统计」页，支持 `24h / 7d / 30d` 切换，展示入群总数、动态验证通过率/超时率/抢点拦截数、分引擎拦截分布（反混淆/外链/黑名单/Raid/图片/资料层），以及申诉率与一键撤销率（误杀代理指标）。
+  - 私聊管理面板新增「🌐 跨群联邦」设置页与 `fedid` 输入向导。
+
+### Changed
+- 入群、验证通过/超时/抢点、黑名单/Raid/图片/资料层/反混淆/外链拦截、申诉与撤销全链路写入按日预聚合表 `group_daily_stats`。
+
+### Removed
+- 无。
+
+### Migration
+- 新增表：`group_federation`、`group_daily_stats`（按日预聚合，避免实时 `COUNT(*)` 拖慢面板；历史数据不强行全表回填，自 `v0.3.6` 上线日起向前累计）。
+- 扩展 `globalban` 新增列：`source_group_id`、`federation_id`、`operator_id`、`status`、`updated_at`。无破坏性变更。
+
+### Fixed
+- 无。
+
 ## 0.3.5
 
 ### Added

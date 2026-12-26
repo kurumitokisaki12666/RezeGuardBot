@@ -182,6 +182,9 @@ func (f *fakeDynamicStore) AntiRaidConfig(_ context.Context, _ int64) (storage.A
 func (f *fakeDynamicStore) ProfileGuardConfig(_ context.Context, _ int64) (storage.ProfileGuardConfig, error) {
 	return storage.ProfileGuardConfig{}, nil
 }
+func (f *fakeDynamicStore) AddDailyStat(_ context.Context, _ int64, _, _ string, _ int) error {
+	return nil
+}
 
 type fakeSess struct{ storage.Sessions }
 

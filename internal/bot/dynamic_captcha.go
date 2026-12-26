@@ -226,6 +226,7 @@ func (s *Service) handleDynamicGridCallback(ctx context.Context, q *telego.Callb
 	reason := "选择错误"
 	if isRush {
 		reason = fmt.Sprintf("点击过快（<%dms 防抢点触发）", minClickMs)
+		s.recordStat(ctx, v.Group, "verify_rush")
 		_ = s.Store.AuditAction(ctx, v.Group, v.User, "GO_VERIFY_RUSH", reason)
 	}
 

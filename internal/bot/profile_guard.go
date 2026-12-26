@@ -130,6 +130,7 @@ func (s *Service) applyProfileVerdict(ctx context.Context, group int64, user tel
 	if !pv.Hit {
 		return false, false
 	}
+	s.recordStat(ctx, group, "block_profile")
 	if pv.Action == "strict_captcha" {
 		_ = s.Store.AuditAction(ctx, group, user.ID, "GO_PROFILE_STRICT", pv.Reason)
 		return false, true

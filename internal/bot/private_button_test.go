@@ -108,6 +108,9 @@ func (f *fakePrivateVerifyStore) FinishVerification(_ context.Context, id int64,
 func (f *fakePrivateVerifyStore) AuditAction(_ context.Context, _, _ int64, _, _ string) error {
 	return nil
 }
+func (f *fakePrivateVerifyStore) AddDailyStat(_ context.Context, _ int64, _, _ string, _ int) error {
+	return nil
+}
 
 func TestManualVerify24hDynamicGridLifecycleAndTelegramLinks(t *testing.T) {
 	const groupID int64 = -1001234567890

@@ -208,6 +208,7 @@ var imgUndoMu sync.Mutex
 var imgUndoUniqueID = map[int64]string{}
 
 func (s *Service) handleImageMatch(ctx context.Context, msg *telego.Message, uniqueID, engine, reason string, hash uint64, allowBan bool) {
+	s.recordStat(ctx, msg.Chat.ID, "block_img")
 	_ = s.API.DeleteMessage(ctx, &telego.DeleteMessageParams{ChatID: chat(msg.Chat.ID), MessageID: msg.MessageID})
 	if !allowBan {
 		_ = s.Store.AuditAction(ctx, msg.Chat.ID, msg.From.ID, "GO_IMG_DELETE_"+strings.ToUpper(engine), reason)

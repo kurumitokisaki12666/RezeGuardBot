@@ -126,12 +126,14 @@ func (s *Service) join(ctx context.Context, group, joined int64, user telego.Use
 		return nil
 	}
 	defer s.lock(group, user.ID)()
+	s.recordStat(ctx, group, "joins")
 	if handled, err := s.raidJoin(ctx, group, joined, user); handled || err != nil {
 		return err
 	}
 	inRaid, raidAction := s.observeAntiRaidJoin(ctx, group, joined, user)
 	if inRaid && (raidAction == "kick" || raidAction == "temp_ban") {
 		if trusted, _ := s.Store.Trusted(ctx, group, user.ID); !trusted {
+			s.recordStat(ctx, group, "block_raid")
 			until := time.Now().Unix() + 3600
 			if raidAction == "kick" {
 				until = time.Now().Unix() + 60
@@ -172,6 +174,8 @@ func (s *Service) join(ctx context.Context, group, joined int64, user telego.Use
 				Reason: "黑名单拦截：" + reason,
 			}
 			_ = s.applySanction(ctx, c)
+			s.recordStat(ctx, group, "block_blacklist")
+			s.syncFederationBan(ctx, group, user.ID, s.SelfID, c.Reason)
 			return nil
 		}
 	}
@@ -415,6 +419,7 @@ func (s *Service) confirmTimeoutUpdate(ctx context.Context, event *telego.ChatMe
 
 func (s *Service) finishTimeout(ctx context.Context, v storage.Verification) error {
 	s.revokeGridBatch(ctx, v.ID)
+	s.recordStat(ctx, v.Group, "verify_timeout")
 	penalized, err := s.Store.Penalize(ctx, storage.Case{
 		Group: v.Group, User: v.User, Created: time.Now().Unix(), Source: fmt.Sprintf("verify:%d", v.ID),
 		Kind: "mute", Reason: "动态图入群验证超时禁言", Name: v.Name,
@@ -739,6 +744,7 @@ func (s *Service) appeal(ctx context.Context, id, user, origin int64) (string, e
 	if err != nil {
 		return "", err
 	}
+	s.recordStat(ctx, c.Group, "appeals")
 	return "申诉已提交，正在通知管理员。", nil
 }
 
@@ -830,6 +836,10 @@ func (s *Service) decide(ctx context.Context, q *telego.CallbackQuery, id int64,
 		}
 		if strings.HasPrefix(c.Source, "img:") {
 			s.undoImageSanctionArtifacts(final, c.ID)
+		}
+		s.recordStat(final, c.Group, "revoked")
+		if c.Kind == "ban" {
+			s.syncFederationUnban(final, c.Group, c.User)
 		}
 		s.updatePenaltyCards(final, id, fmt.Sprintf("✅ %s 的申诉已通过，处罚已解除。", c.Name))
 	} else {

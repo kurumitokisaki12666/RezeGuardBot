@@ -50,6 +50,7 @@ func (s *Service) finishVerificationRelease(ctx context.Context, v storage.Verif
 	}
 	if state == "verified" {
 		_ = s.Store.UpdateJoinLogVerify(final, v.Group, v.User, "verified")
+		s.recordStat(final, v.Group, "verify_pass")
 	}
 	if v.Prompt > 0 {
 		_ = s.API.DeleteMessage(ctx, &telego.DeleteMessageParams{ChatID: chat(origin), MessageID: v.Prompt})

@@ -176,6 +176,13 @@ type Repository interface {
 	DeleteSpamImageHashBySanction(context.Context, int64) error
 	ProfileGuardConfig(context.Context, int64) (ProfileGuardConfig, error)
 	SaveProfileGuardConfig(context.Context, int64, ProfileGuardConfig) error
+	FederationConfig(context.Context, int64) (FederationConfig, error)
+	SaveFederationConfig(context.Context, FederationConfig) error
+	FederationPeers(context.Context, string, int64) ([]int64, error)
+	UpsertGlobalBan(context.Context, int64, int64, int64, string, string) error
+	RevokeGlobalBan(context.Context, int64, string) error
+	AddDailyStat(context.Context, int64, string, string, int) error
+	QueryDailyStats(context.Context, int64, string) (DailyStats, error)
 }
 
 type Sessions interface {

@@ -161,6 +161,12 @@ func (s *Service) deleteFor(ctx context.Context, msg *telego.Message, action, re
 	if err := s.Store.AuditAction(ctx, msg.Chat.ID, msg.From.ID, action, reason); err != nil {
 		return err
 	}
+	switch action {
+	case "GO_BUILTIN_AD":
+		s.recordStat(ctx, msg.Chat.ID, "block_ad")
+	case "GO_LINK_DELETE":
+		s.recordStat(ctx, msg.Chat.ID, "block_link")
+	}
 	if action == "GO_SERVICE_CLEANUP" {
 		return nil
 	}

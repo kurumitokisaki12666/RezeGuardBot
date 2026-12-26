@@ -254,6 +254,23 @@ func (s *Service) handlePrivateWizard(ctx context.Context, msg *telego.Message) 
 		}
 		_ = s.Store.AuditAction(ctx, gid, user, "GO_SETTINGS", "panel logchannel bound")
 		replyText = fmt.Sprintf("✅ 日志频道 <code>%d</code> 绑定好了，以后风吹草动都会记下来。", channelID)
+
+	case "fedid":
+		backPage = "federation"
+		if !permitted(member, "/logchannel") {
+			return true, s.sendText(ctx, user, "仅群主可绑定跨群联邦 ID。")
+		}
+		if len(input) < 3 || len(input) > 64 || strings.ContainsAny(input, " \t\n:") {
+			return true, s.sendText(ctx, user, "联邦 ID 长度须为 3–64 位，且不能包含空格或冒号。")
+		}
+		fc, _ := s.Store.FederationConfig(ctx, gid)
+		fc.GroupID = gid
+		fc.FederationID = input
+		if err := s.Store.SaveFederationConfig(ctx, fc); err != nil {
+			return true, err
+		}
+		_ = s.Store.AuditAction(ctx, gid, user, "GO_SETTINGS", "panel fedid="+input)
+		replyText = fmt.Sprintf("✅ 已绑定跨群联邦 ID <code>%s</code>，请在需要联动的其他群绑定同一 ID 并手动开启同步开关。", html.EscapeString(input))
 	}
 
 	markup := &telego.InlineKeyboardMarkup{InlineKeyboard: [][]telego.InlineKeyboardButton{
@@ -651,6 +668,11 @@ func (s *Service) startPanelWizard(ctx context.Context, q *telego.CallbackQuery,
 			return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "仅群主可绑定日志频道。", ShowAlert: true})
 		}
 		prompt = "📢 <b>绑定群管日志频道</b>\n\n请先将机器人加入目标频道并授予发布权限，然后直接发送频道 ID（如 <code>-100xxxxxxxxxx</code>）或转发一条该频道的消息。\n发送 <code>/cancel</code> 取消。"
+	case "fedid":
+		if !permitted(member, "/logchannel") {
+			return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "仅群主可绑定联邦 ID。", ShowAlert: true})
+		}
+		prompt = "🌐 <b>绑定跨群联邦 ID</b>\n\n请发送要绑定的联邦 ID（3–64 位字母/数字/下划线，多个群填相同 ID 即建立联动，默认仍关闭自动封禁同步）。\n发送 <code>/cancel</code> 取消。"
 	default:
 		return nil
 	}
@@ -959,6 +981,47 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 		}
 		return text, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
 
+	case "stats", "stats7", "stats30":
+		days := 1
+		if page == "stats7" {
+			days = 7
+		} else if page == "stats30" {
+			days = 30
+		}
+		since := time.Now().UTC().AddDate(0, 0, -(days - 1)).Format("2006-01-02")
+		st, err := s.Store.QueryDailyStats(ctx, gid, since)
+		if err != nil {
+			return "", nil, err
+		}
+		text := formatStatsText(title, days, st)
+		rows := [][]telego.InlineKeyboardButton{
+			{btn("24h", "stats"), btn("7 天", "stats7"), btn("30 天", "stats30")},
+			{btn("🔄 刷新", page), btn("⬅️ 返回群总览", "home")},
+		}
+		return text, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
+
+	case "federation":
+		fc, err := s.Store.FederationConfig(ctx, gid)
+		if err != nil {
+			return "", nil, err
+		}
+		fedLabel := "未绑定（独立群）"
+		if fc.FederationID != "" {
+			fedLabel = "<code>" + html.EscapeString(fc.FederationID) + "</code>"
+		}
+		text := fmt.Sprintf("<b>🌐 跨群联邦同步（GlobalBan 闭环）· %s</b>\n\n"+
+			"• 联邦 ID：%s\n"+
+			"• 同步封禁（同联邦群显式授权）：<b>%s</b>\n"+
+			"• 同步撤销/解封：<b>%s</b>\n"+
+			"<i>默认关闭；绝不强行跨无关群连坐。</i>",
+			title, fedLabel, onOffText(fc.SyncBan), onOffText(fc.SyncUnban))
+		rows := [][]telego.InlineKeyboardButton{
+			{btn("🔑 设置/修改联邦 ID", "wiz:fedid"), btn("🗑️ 解绑联邦", "set:fed:clear")},
+			{btn("同步封禁："+onOffBadge(fc.SyncBan), "set:fed:ban"), btn("同步撤销："+onOffBadge(fc.SyncUnban), "set:fed:unban")},
+			{btn("⬅️ 返回群总览", "home")},
+		}
+		return text, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
+
 	case "selfcheck":
 		report, err := s.selfCheckReport(ctx, gid)
 		if err != nil {
@@ -1142,7 +1205,8 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 			{btn("🔐 入群验证", "verify"), btn("🔒 防广告与内容锁", "guard")},
 			{btn("🛡️ 反垃圾治理", "spam"), btn("🧾 黑名单融合", "blacklist")},
 			{btn("🚨 Anti-Raid 防爆", "antiraid"), btn("🖼️ 图片识别", "imgscan")},
-			{btn("🪪 资料防护", "profile"), btn("💬 欢迎语/群规/日志", "content")},
+			{btn("🪪 资料防护", "profile"), btn("🌐 跨群联邦", "federation")},
+			{btn("📊 数据统计", "stats"), btn("💬 欢迎语/群规/日志", "content")},
 			{btn("🔄 刷新状态", "home"), {Text: "⬅️ 切换群组", CallbackData: "pm:groups:0"}},
 			{{Text: "🗑️ 关闭面板", CallbackData: "pm:close"}},
 		}
@@ -1418,6 +1482,33 @@ func (s *Service) applyPanelAction(ctx context.Context, gid, actor int64, member
 		}
 		_ = s.Store.AuditAction(ctx, gid, actor, "GO_SETTINGS", "panel profile "+val)
 		return "profile", "", nil
+
+	case "fed":
+		if !permitted(member, "/logchannel") {
+			return "federation", "仅群主可修改跨群联邦同步设置。", nil
+		}
+		fc, err := s.Store.FederationConfig(ctx, gid)
+		if err != nil {
+			return "federation", "", err
+		}
+		fc.GroupID = gid
+		switch val {
+		case "clear":
+			fc.FederationID = ""
+			fc.SyncBan = false
+			fc.SyncUnban = false
+		case "ban":
+			fc.SyncBan = !fc.SyncBan
+		case "unban":
+			fc.SyncUnban = !fc.SyncUnban
+		default:
+			return "federation", "", nil
+		}
+		if err := s.Store.SaveFederationConfig(ctx, fc); err != nil {
+			return "federation", "", err
+		}
+		_ = s.Store.AuditAction(ctx, gid, actor, "GO_SETTINGS", "panel fed "+val)
+		return "federation", "", nil
 
 	case "guard":
 		guard, err := s.Store.AdvancedGuard(ctx, gid)
