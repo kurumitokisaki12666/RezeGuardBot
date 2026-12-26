@@ -171,3 +171,65 @@ func TestPoolAndRandomGuessPassRate(t *testing.T) {
 		t.Fatalf("random guess pass rate with 2 attempts unexpectedly high: %.3f", rate)
 	}
 }
+
+func TestSingleFrameCannotDeduceAnswer(t *testing.T) {
+	for startHalf := 0; startHalf < 2; startHalf++ {
+		visibleCount := make([]int, CodeLength)
+		for f := 0; f < gifFrames; f++ {
+			hidden := hiddenSetForFrame(f, startHalf)
+			isHidden := map[int]bool{hidden[0]: true, hidden[1]: true, hidden[2]: true}
+			if len(isHidden) != 3 {
+				t.Fatalf("startHalf=%d frame=%d: expected 3 distinct hidden positions, got %v", startHalf, f, hidden)
+			}
+			leftVis, rightVis := 0, 0
+			for pos := 0; pos < CodeLength; pos++ {
+				if !isHidden[pos] {
+					visibleCount[pos]++
+					if pos < HalfLength {
+						leftVis++
+					} else {
+						rightVis++
+					}
+				}
+			}
+			if leftVis > 1 && rightVis > 1 {
+				t.Fatalf("startHalf=%d frame=%d: both halves exposed >1 char (%d/%d)", startHalf, f, leftVis, rightVis)
+			}
+		}
+		for pos, cnt := range visibleCount {
+			if cnt < 3 {
+				t.Fatalf("startHalf=%d pos=%d: visible in only %d/%d frames, want >=3", startHalf, pos, cnt, gifFrames)
+			}
+		}
+	}
+
+	// Simulate an attacker reading every visible character on a single frame and filtering all 9 options.
+	for trial := 0; trial < 300; trial++ {
+		answer := RandomCode()
+		opts := GenerateOptions(answer)
+		for startHalf := 0; startHalf < 2; startHalf++ {
+			for f := 0; f < gifFrames; f++ {
+				hidden := hiddenSetForFrame(f, startHalf)
+				isHidden := map[int]bool{hidden[0]: true, hidden[1]: true, hidden[2]: true}
+				remaining := 0
+				for _, opt := range opts {
+					match := true
+					for pos := 0; pos < CodeLength; pos++ {
+						if !isHidden[pos] && opt[pos] != answer[pos] {
+							match = false
+							break
+						}
+					}
+					if match {
+						remaining++
+					}
+				}
+				if remaining < 2 {
+					t.Fatalf("trial %d startHalf=%d frame=%d: single frame narrowed options to %d candidate (answer=%q opts=%v)",
+						trial, startHalf, f, remaining, answer, opts)
+				}
+			}
+		}
+	}
+}
+

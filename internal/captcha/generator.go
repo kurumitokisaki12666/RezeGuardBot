@@ -94,9 +94,25 @@ func RandomCode() string {
 	return string(b)
 }
 
+// hiddenSetForFrame returns the 3 character indices hidden on frameIdx.
+// Because the 3x3 option grid uses an even-parity 3-bit code per half (any two
+// distinct halves differ in exactly 2 positions), revealing 2 bits of a half
+// uniquely identifies it, and even an answer-independent 2+1 split leaks a
+// unique minority bit on 1/3 of answers. Hiding one full half (3 chars) per
+// frame guarantees 0 visible positions in that half and exactly 3 candidates
+// remaining out of 9 on every frame, with zero side-channel from position,
+// while every character stays visible in 3 of 6 frames (660ms per half).
+func hiddenSetForFrame(frameIdx, startHalf int) [3]int {
+	half := ((frameIdx / (gifFrames / 2)) + startHalf) % 2
+	if half == 0 {
+		return [3]int{0, 1, 2}
+	}
+	return [3]int{3, 4, 5}
+}
+
 // GenerateGIF creates a 6-character colored multi-frame animated GIF with per-frame
-// displacement, colored noise, interference lines, and temporal occlusion so a single
-// frame screenshot cannot read all 6 characters.
+// displacement, colored noise, interference lines, and full-half temporal occlusion so
+// a single frame screenshot cannot uniquely identify the 6-character answer.
 func GenerateGIF(code string) ([]byte, error) {
 	anim := &gif.GIF{LoopCount: 0}
 
@@ -111,8 +127,9 @@ func GenerateGIF(code string) ([]byte, error) {
 		}
 		baseDY[i] = 24 + cryptoRandInt(14)
 	}
+	startHalf := cryptoRandInt(2)
 
-	// Each character is temporarily occluded in specific frames (so no single frame shows all 6).
+	// Each frame hides one full 3-character half (alternating halves across the 6 frames).
 	for frameIdx := 0; frameIdx < gifFrames; frameIdx++ {
 		img := image.NewPaletted(image.Rect(0, 0, gifWidth, gifHeight), gifPalette)
 		// Background fill (index 0).
@@ -134,11 +151,7 @@ func GenerateGIF(code string) ([]byte, error) {
 			drawLine(img, x0, y0, x1, y1, uint8(8+cryptoRandInt(5)), 1+cryptoRandInt(2))
 		}
 
-		// Draw characters with temporal occlusion:
-		// Hide/occlude 2 characters per frame in a rotating window so every char is
-		// cleanly visible in 4/6 frames, yet never all 6 simultaneously in 1 frame.
-		occludedA := frameIdx % CodeLength
-		occludedB := (frameIdx + 3) % CodeLength
+		hidden := hiddenSetForFrame(frameIdx, startHalf)
 
 		for i := 0; i < len(code); i++ {
 			ch := code[i]
@@ -154,11 +167,11 @@ func GenerateGIF(code string) ([]byte, error) {
 			shear := cryptoRandInt(3) - 1 // -1, 0, or 1
 			colIdx := charColors[i]
 
-			if i == occludedA || i == occludedB {
-				// Draw decoy/partial occlusion bar instead of full glyph.
-				drawFilledRect(img, xBase-2, yBase+6, xBase+28, yBase+28, uint8(13+cryptoRandInt(2)))
-				drawLine(img, xBase-2, yBase+4, xBase+28, yBase+30, uint8(8+cryptoRandInt(5)), 3)
-				drawLine(img, xBase-2, yBase+30, xBase+28, yBase+4, uint8(8+cryptoRandInt(5)), 3)
+			if i == hidden[0] || i == hidden[1] || i == hidden[2] {
+				// Skip glyph strokes completely and fill the entire slot with a gray block + crossing lines.
+				drawFilledRect(img, xBase-2, yBase-1, xBase+29, yBase+36, uint8(13+cryptoRandInt(2)))
+				drawLine(img, xBase-2, yBase, xBase+28, yBase+35, uint8(8+cryptoRandInt(5)), 3)
+				drawLine(img, xBase-2, yBase+35, xBase+28, yBase, uint8(8+cryptoRandInt(5)), 3)
 				continue
 			}
 
