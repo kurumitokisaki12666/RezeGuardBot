@@ -29,6 +29,9 @@ func (m MySQL) migrateQueues(ctx context.Context) error {
 	if err := m.migrateDynamicGrid(ctx); err != nil {
 		return err
 	}
+	if err := m.migrateAntiRaid(ctx); err != nil {
+		return err
+	}
 	if err := m.migrateAuditCursor(ctx); err != nil {
 		return err
 	}

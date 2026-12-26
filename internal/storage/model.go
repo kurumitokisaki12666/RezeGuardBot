@@ -160,6 +160,15 @@ type Repository interface {
 	VerifyBudget(context.Context, int64, int64) (VerifyBudget, error)
 	IncrementVerifyBudget(context.Context, int64, int64, int64, int) (VerifyBudget, bool, error)
 	PendingLegacyVerifications(context.Context) ([]Verification, error)
+	AntiRaidConfig(context.Context, int64) (AntiRaidConfig, error)
+	SaveAntiRaidConfig(context.Context, int64, AntiRaidConfig) error
+	RecordJoinLog(context.Context, RaidJoinLog) error
+	UpdateJoinLogVerify(context.Context, int64, int64, string) error
+	IncJoinLogMessage(context.Context, int64, int64) error
+	RecentJoinStats(context.Context, int64, int64) (int, int, error)
+	ListJoinLogs(context.Context, int64, int64, int64, int) ([]RaidJoinLog, error)
+	StartRaidIncident(context.Context, int64, string, int64, int64, int) error
+	PruneOldJoinLogs(context.Context, int64) error
 }
 
 type Sessions interface {

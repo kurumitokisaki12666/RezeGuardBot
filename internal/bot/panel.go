@@ -881,6 +881,35 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 		}
 		return text, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
 
+	case "antiraid":
+		rc, err := s.Store.AntiRaidConfig(ctx, gid)
+		if err != nil {
+			return "", nil, err
+		}
+		limText := "自动按群规模"
+		if rc.BurstLimit > 0 {
+			limText = fmt.Sprintf("%d 人/%ds", rc.BurstLimit, rc.BurstWindowSec)
+		}
+		actLabel := "温和静音+严苛验证"
+		if rc.Action == "kick" {
+			actLabel = "直接踢出"
+		} else if rc.Action == "temp_ban" {
+			actLabel = "临时封禁 1h"
+		}
+		text := fmt.Sprintf("<b>🚨 Anti-Raid 双窗口防爆群 · %s</b>\n\n"+
+			"• 防爆开关：<b>%s</b>\n"+
+			"• 突发阈值：<b>%s</b>（小群5 / 中群10 / 大群20）\n"+
+			"• 慢滴渗透：<b>%d 人/1h</b> 且失败率 ≥ <b>%.0f%%</b>\n"+
+			"• 应急动作：<b>%s</b>（默认 30m，滑动上限 6h，冷却 10m）\n"+
+			"• 群级限速：自动保底 20 msg/min，超速切换私聊跳转验证",
+			title, onOffText(rc.Enabled), limText, rc.SlowHourlyLimit, rc.SlowFailRatio*100, actLabel)
+		rows := [][]telego.InlineKeyboardButton{
+			{btn("防爆开关："+onOffBadge(rc.Enabled), "set:raid:toggle"), btn("动作："+actLabel, "set:raid:action")},
+			{btn("突发阈值："+limText, "set:raid:burst"), btn("🧹 清理预览(Dry-Run)", "set:raid:dryrun")},
+			{btn("⬅️ 返回群总览", "home")},
+		}
+		return text, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
+
 	case "selfcheck":
 		report, err := s.selfCheckReport(ctx, gid)
 		if err != nil {
@@ -1063,8 +1092,8 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 			{btn(todoBtn, "todo"), btn("🩺 权限自检", "selfcheck")},
 			{btn("🔐 入群验证", "verify"), btn("🔒 防广告与内容锁", "guard")},
 			{btn("🛡️ 反垃圾治理", "spam"), btn("🧾 黑名单融合", "blacklist")},
-			{btn("💬 欢迎语/群规/日志", "content"), btn("🔄 刷新状态", "home")},
-			{{Text: "⬅️ 切换群组", CallbackData: "pm:groups:0"}, {Text: "🏠 返回主页", CallbackData: "pm:home"}},
+			{btn("🚨 Anti-Raid 防爆", "antiraid"), btn("💬 欢迎语/群规/日志", "content")},
+			{btn("🔄 刷新状态", "home"), {Text: "⬅️ 切换群组", CallbackData: "pm:groups:0"}},
 			{{Text: "🗑️ 关闭面板", CallbackData: "pm:close"}},
 		}
 		return text, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
@@ -1201,6 +1230,79 @@ func (s *Service) applyPanelAction(ctx context.Context, gid, actor int64, member
 		}
 		_ = s.Store.AuditAction(ctx, gid, actor, "GO_SETTINGS", "panel blacklist "+val)
 		return "blacklist", "", nil
+
+	case "raid":
+		if !canDecide(member) {
+			return "antiraid", "需要本群「限制成员」管理员权限。", nil
+		}
+		rc, err := s.Store.AntiRaidConfig(ctx, gid)
+		if err != nil {
+			return "antiraid", "", err
+		}
+		switch val {
+		case "toggle":
+			rc.Enabled = !rc.Enabled
+		case "action":
+			switch rc.Action {
+			case "restrict":
+				rc.Action = "kick"
+			case "kick":
+				rc.Action = "temp_ban"
+			default:
+				rc.Action = "restrict"
+			}
+		case "burst":
+			switch rc.BurstLimit {
+			case 0:
+				rc.BurstLimit = 5
+			case 5:
+				rc.BurstLimit = 10
+			case 10:
+				rc.BurstLimit = 20
+			case 20:
+				rc.BurstLimit = 30
+			default:
+				rc.BurstLimit = 0
+			}
+		case "dryrun":
+			batchID, preview, _, dErr := s.buildRaidDryRun(ctx, gid, "kick")
+			if dErr != nil {
+				return "antiraid", "", dErr
+			}
+			_, _ = s.API.SendMessage(ctx, &telego.SendMessageParams{
+				ChatID: chat(actor), Text: preview, ParseMode: telego.ModeHTML,
+				ReplyMarkup: keyboard(
+					telego.InlineKeyboardButton{Text: "✅ 确认踢出", CallbackData: fmt.Sprintf("pm:g:%d:set:raidexec:%s", gid, batchID)},
+					telego.InlineKeyboardButton{Text: "↩️ 撤销批次", CallbackData: fmt.Sprintf("pm:g:%d:set:raidundo:%s", gid, batchID)},
+				),
+			})
+			return "antiraid", "已发送 Dry-Run 预览卡片。", nil
+		default:
+			return "antiraid", "", nil
+		}
+		if err := s.Store.SaveAntiRaidConfig(ctx, gid, rc); err != nil {
+			return "antiraid", "", err
+		}
+		_ = s.Store.AuditAction(ctx, gid, actor, "GO_SETTINGS", "panel raid "+val)
+		return "antiraid", "", nil
+
+	case "raidexec":
+		if !canDecide(member) {
+			return "antiraid", "需要本群「限制成员」管理员权限。", nil
+		}
+		_, _, cands, err := s.buildRaidDryRun(ctx, gid, "kick")
+		if err != nil {
+			return "antiraid", "", err
+		}
+		n := s.executeRaidCleanup(ctx, gid, actor, val, "kick", cands)
+		return "antiraid", fmt.Sprintf("已执行批量清理，处置 %d 人（批次 %s 可一键撤销）。", n, val), nil
+
+	case "raidundo":
+		if !canDecide(member) {
+			return "antiraid", "需要本群「限制成员」管理员权限。", nil
+		}
+		n := s.undoRaidBatch(ctx, gid, actor, val)
+		return "antiraid", fmt.Sprintf("已撤销批次 %s（共解除 %d 人）。", val, n), nil
 
 	case "guard":
 		guard, err := s.Store.AdvancedGuard(ctx, gid)

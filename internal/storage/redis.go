@@ -165,3 +165,19 @@ func (r Redis) DeleteTokens(ctx context.Context, keys ...string) error {
 	return r.Del(ctx, keys...)
 }
 
+var raidWindowScript = redis.NewScript(`local key=KEYS[1]
+local member=ARGV[1]
+local nowMs=tonumber(ARGV[2])
+local winMs=tonumber(ARGV[3])
+redis.call('ZREMRANGEBYSCORE',key,'-inf',nowMs-winMs)
+redis.call('ZADD',key,nowMs,member)
+redis.call('PEXPIRE',key,winMs+5000)
+return redis.call('ZCARD',key)`)
+
+func (r Redis) RecordJoinAndCount(ctx context.Context, key, member string, nowMs, windowMs int64) (int, error) {
+	if r.Client == nil {
+		return 0, nil
+	}
+	return raidWindowScript.Run(ctx, r.Client, []string{key}, member, nowMs, windowMs).Int()
+}
+

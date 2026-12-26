@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kurumiZafkiel12/RezeGuardBot/internal/antiraid"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/blacklist"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/captcha"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/config"
@@ -26,6 +27,9 @@ type Service struct {
 	Blacklist      *blacklist.Fusion
 	CaptchaPool    *captcha.Pool
 	CaptchaTokens  captcha.TokenStore
+	RaidCtrl       *antiraid.Controller
+	RaidDetector   *antiraid.Detector
+	RaidLimiter    *antiraid.GroupLimiter
 	API            *telego.Bot
 	Store          storage.Repository
 	Sessions       storage.Sessions
@@ -50,6 +54,7 @@ type Service struct {
 	gridBatches    map[int64]activeGridBatch
 	captchaMemOnce sync.Once
 	captchaMem     *captcha.MemTokenStore
+	raidOnce       sync.Once
 }
 
 func chat(id int64) telego.ChatID { return telego.ChatID{ID: id} }
@@ -119,6 +124,24 @@ func (s *Service) join(ctx context.Context, group, joined int64, user telego.Use
 	defer s.lock(group, user.ID)()
 	if handled, err := s.raidJoin(ctx, group, joined, user); handled || err != nil {
 		return err
+	}
+	inRaid, raidAction := s.observeAntiRaidJoin(ctx, group, joined, user)
+	if inRaid && (raidAction == "kick" || raidAction == "temp_ban") {
+		if trusted, _ := s.Store.Trusted(ctx, group, user.ID); !trusted {
+			until := time.Now().Unix() + 3600
+			if raidAction == "kick" {
+				until = time.Now().Unix() + 60
+			}
+			_ = s.applySanction(ctx, storage.Case{
+				Group: group, User: user.ID, Created: time.Now().Unix(), Until: until,
+				Source: fmt.Sprintf("raid:%d:%d", user.ID, joined), Kind: "ban", Name: user.FirstName,
+				Reason: "Anti-Raid 应急态自动拦截",
+			})
+			if raidAction == "kick" {
+				_ = s.API.UnbanChatMember(ctx, &telego.UnbanChatMemberParams{ChatID: chat(group), UserID: user.ID, OnlyIfBanned: true})
+			}
+			return nil
+		}
 	}
 	policy, err := s.Store.Group(ctx, group)
 	if err != nil || !policy.Verify {
@@ -192,7 +215,7 @@ func (s *Service) join(ctx context.Context, group, joined int64, user telego.Use
 	}
 	deliveryMode := "group"
 	window := time.Duration(capCfg.TimeoutGroupSec) * time.Second
-	if guard.VerifyInDM {
+	if guard.VerifyInDM || inRaid || (s.RaidLimiter != nil && !s.RaidLimiter.Allow(group, antiraid.PriorityLow)) {
 		deliveryMode = "private"
 		window = time.Duration(capCfg.TimeoutPrivateSec) * time.Second
 	}

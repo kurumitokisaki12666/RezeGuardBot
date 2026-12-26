@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.3
+
+### Added
+- 新增双窗口 Anti-Raid 防爆群包 `internal/antiraid`（`detector.go`、`controller.go`、`cleanup.go`）与 Bot 集成 `internal/bot/antiraid.go`：
+  - **突发滑动窗口（Redis ZSET）**：按群规模自动分档（小群 5 人/60s、中群 10 人/60s、大群 20 人/60s），面板可手动覆盖 `5–50`。
+  - **慢滴渗透检测**：默认 `50 人 / 1h` 且近 1h 验证失败/超时率 `>= 60%` 触发。
+  - **应急态状态机**：默认温和动作 `restrict`（静音+严苛验证+私聊跳转），可选 `kick` / `temp_ban 1h`；自动恢复 `30m`（滑动续期上限 `6h`，冷却 `10m`）；管理员告警 45s 聚合编辑同一消息不刷屏。
+  - **群级限速优先级队列**：对抗 Telegram 单群 `20 msg/min` 上限（封禁/清理优先于发新验证卡），超速自动切静音私聊跳转触发。
+  - **事后批量清理与一键撤销**：先生成 Dry-Run 预览（总数 + 抽样 15 人），自动豁免管理员、白名单及通过验证且有正常发言的老成员，支持按 `batch_id` 一键批量撤销。
+- 私聊管理面板新增「🚨 Anti-Raid 防爆」页面。
+
+### Changed
+- `Service.join` 接入突发/慢滴检测、应急态处置与群级限速降级；`raid_join_log` 按 7 天保留策略滚动记录入群/验证/发言状态。
+
+### Removed
+- 无。
+
+### Migration
+- 新增表：`group_antiraid_config`（兼容读取旧 `groupinfo.antiRaidFlag` / `antiRaidSetting`）、`raid_join_log`。
+- 扩展 `raid_incident` 新增列：`trigger_type`、`affected_count`、`cleanup_batch_id`、`started_at`。无破坏性变更。
+
+### Fixed
+- 修复爆群并发发验证卡易触发 Telegram 429 拖垮群管动作的隐患。
+
 ## 0.3.2
 
 ### Added

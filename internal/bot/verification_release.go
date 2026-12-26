@@ -48,6 +48,9 @@ func (s *Service) finishVerificationRelease(ctx context.Context, v storage.Verif
 	if err := s.Store.FinishVerification(final, v.ID, state); err != nil {
 		return "", err
 	}
+	if state == "verified" {
+		_ = s.Store.UpdateJoinLogVerify(final, v.Group, v.User, "verified")
+	}
 	if v.Prompt > 0 {
 		_ = s.API.DeleteMessage(ctx, &telego.DeleteMessageParams{ChatID: chat(origin), MessageID: v.Prompt})
 	}
