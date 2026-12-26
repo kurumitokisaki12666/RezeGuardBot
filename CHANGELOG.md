@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0
+
+### Changed
+- **动态图九宫格选项升级为偶校验前缀/后缀结构**（`internal/captcha/options.go`）：每个位置选取 2 个不形近的候选字形，前 3 位与后 3 位分别按偶校验图案生成 3 种半串，9 个选项构成 `3 前缀 × 3 后缀` 笛卡尔积；每种前缀与后缀恰好出现 3 次、任意两项汉明距离 `>= 2`，打散排列且同一行/列不会出现完整前缀组或后缀组。保留 6 帧时序遮挡生成器、token、600ms 防抢点、2 次机会、24h 预算与答错换图逻辑不变。
+- **回调提示全面改为顶部小提示（Toast）**：`dynamic_captcha.go`、`preview.go`、`panel.go`、`service.go` 中所有 `AnswerCallbackQuery` 默认改为 `ShowAlert: false`；仅「非本人点击」验证按钮保留 `ShowAlert: true` 模态弹窗拦截。
+- **防抢点文案调整**：`dynamic_captcha.go` 与 `preview.go` 中 `<600ms` / `<%dms` 改为 `%dms 内` / `600ms 内`。
+
+### Fixed
+- **面板「🖼️ 图片排雷」点击无响应（Telegram HTTP 400）**：`internal/bot/panel.go` 图片排雷页原含未转义 `入群 <7d`，HTML 解析模式下 `<7d` 被误判为标签导致编辑失败且静默无反馈；现改写为 `入群不足 7 天`，并补充全仓 `ModeHTML` 审计与测试校验。
+- **Anti-Raid Dry-Run 预览 HTML 转义**：`internal/antiraid/cleanup.go` 对 `batchID`、动作名称、`FirstName`、`VerifyState` 补齐 `html.EscapeString`。
+- **面板编辑与渲染失败兜底**：`internal/bot/panel.go` 在渲染或编辑失败时记录日志并回调小提示「蕾塞这边卡了一下，再点一次试试」，不再静默无反馈。
+
+### Migration
+- 无数据库结构变更，无新增环境变量；可与 `v0.3.9` 直接双向切换回滚。
+
 ## 0.3.9
 
 ### Added

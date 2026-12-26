@@ -676,7 +676,7 @@ func (s *Service) callback(ctx context.Context, q *telego.CallbackQuery) error {
 	if err != nil {
 		return err
 	}
-	return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: response, ShowAlert: true})
+	return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: response, ShowAlert: false})
 }
 
 func (s *Service) appeal(ctx context.Context, id, user, origin int64) (string, error) {

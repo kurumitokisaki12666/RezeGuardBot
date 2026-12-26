@@ -43,7 +43,7 @@ func (s *Service) previewCallback(ctx context.Context, q *telego.CallbackQuery) 
 	if err != nil {
 		return err
 	}
-	return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: answer, ShowAlert: true})
+	return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: answer, ShowAlert: false})
 }
 
 func (s *Service) previewQuestion(ctx context.Context, user int64) error {
@@ -114,7 +114,7 @@ func (s *Service) previewAnswer(user int64, message int, nonce, value string) st
 	}
 	if p.sentAtMs > 0 && time.Now().UnixMilli()-p.sentAtMs < 600 {
 		delete(s.previews, user)
-		return "触发防抢点（<600ms），正式验证会直接计一次失败哦。重新预览再试试。"
+		return "触发防抢点（600ms 内），正式验证会直接计一次失败哦。重新预览再试试。"
 	}
 	if !strings.HasPrefix(value, "ok") {
 		delete(s.previews, user)

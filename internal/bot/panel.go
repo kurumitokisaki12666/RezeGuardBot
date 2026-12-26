@@ -534,7 +534,10 @@ func (s *Service) panelCallback(ctx context.Context, q *telego.CallbackQuery) er
 		return nil
 	}
 	if err != nil {
-		return err
+		s.Log.Warn("panel render failed", "user", user, "data", q.Data, "error", err)
+		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
+			CallbackQueryID: q.ID, Text: "蕾塞这边卡了一下，再点一次试试", ShowAlert: false,
+		})
 	}
 	if text != "" {
 		_, editErr := s.API.EditMessageText(ctx, &telego.EditMessageTextParams{
@@ -542,16 +545,19 @@ func (s *Service) panelCallback(ctx context.Context, q *telego.CallbackQuery) er
 		})
 		if editErr != nil && !strings.Contains(strings.ToLower(editErr.Error()), "message is not modified") {
 			s.Log.Warn("panel edit failed", "user", user, "telegram_code", code(editErr))
+			if alert == "" {
+				alert = "蕾塞这边卡了一下，再点一次试试"
+			}
 		}
 	}
 	return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-		CallbackQueryID: q.ID, Text: alert, ShowAlert: alert != "",
+		CallbackQueryID: q.ID, Text: alert, ShowAlert: false,
 	})
 }
 
 func (s *Service) openTodoAppealCard(ctx context.Context, q *telego.CallbackQuery, gid, user int64, member telego.ChatMember, rawID string) error {
 	if !canDecide(member) {
-		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "裁决申诉需要「限制成员」权限。", ShowAlert: true})
+		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "裁决申诉需要「限制成员」权限。", ShowAlert: false})
 	}
 	id, err := strconv.ParseInt(rawID, 10, 64)
 	if err != nil || id <= 0 {
@@ -559,7 +565,7 @@ func (s *Service) openTodoAppealCard(ctx context.Context, q *telego.CallbackQuer
 	}
 	c, err := s.Store.Case(ctx, id)
 	if err != nil || c.Group != gid || c.State != "appealed" {
-		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "该申诉已处理或已失效。", ShowAlert: true})
+		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "该申诉已处理或已失效。", ShowAlert: false})
 	}
 	g, _ := s.Store.Group(ctx, gid)
 	body := fmt.Sprintf("🛡️ 待办申诉 #%d\n群：%s（%d）\n成员：%s（%d）\n原因：%s",
@@ -605,7 +611,7 @@ func (s *Service) approveTodoEntry(ctx context.Context, gid, user int64, member 
 
 func (s *Service) openTodoReportCard(ctx context.Context, q *telego.CallbackQuery, gid, user int64, member telego.ChatMember, rawID string) error {
 	if !canDecide(member) && !permitted(member, "/files") {
-		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "处理举报需要「删除消息」或「限制成员」权限。", ShowAlert: true})
+		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "处理举报需要「删除消息」或「限制成员」权限。", ShowAlert: false})
 	}
 	id, err := strconv.ParseInt(rawID, 10, 64)
 	if err != nil || id <= 0 {
@@ -613,7 +619,7 @@ func (s *Service) openTodoReportCard(ctx context.Context, q *telego.CallbackQuer
 	}
 	r, err := s.Store.Report(ctx, id)
 	if err != nil || r.Group != gid || r.State != "pending" {
-		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "该举报已处理或已失效。", ShowAlert: true})
+		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "该举报已处理或已失效。", ShowAlert: false})
 	}
 	link := ""
 	if r.Group < -1000000000000 {
@@ -645,32 +651,32 @@ func (s *Service) startPanelWizard(ctx context.Context, q *telego.CallbackQuery,
 		prompt = "🔬 <b>规则试跑演练</b>\n\n发一段你想测试的广告/消息给我，我只分析命中结果、绝不真的拉环处罚～\n发送 <code>/cancel</code> 取消。"
 	case "welcome":
 		if !permitted(member, "/files") {
-			return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "需要「删除消息」权限。", ShowAlert: true})
+			return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "需要「删除消息」权限。", ShowAlert: false})
 		}
 		prompt = "👋 <b>设置入群欢迎语</b>\n\n请直接发送欢迎语内容（最多 1000 字），支持变量 <code>{user}</code> 和 <code>{group}</code>。\n发送 <code>/cancel</code> 取消。"
 	case "rules":
 		if !permitted(member, "/files") {
-			return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "需要「删除消息」权限。", ShowAlert: true})
+			return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "需要「删除消息」权限。", ShowAlert: false})
 		}
 		prompt = "📜 <b>设置本群群规</b>\n\n请直接发送群规文本（最多 3000 字）。\n发送 <code>/cancel</code> 取消。"
 	case "rule_add":
 		if !permitted(member, "/rule") {
-			return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "需要「删除消息」权限。", ShowAlert: true})
+			return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "需要「删除消息」权限。", ShowAlert: false})
 		}
 		prompt = "➕ <b>添加本地拦截规则</b>\n\n请直接发送要拦截的关键词、域名（如 <code>evil.com</code>）或 <code>@账号</code>，系统会自动识别类型。\n发送 <code>/cancel</code> 取消。"
 	case "domains":
 		if !permitted(member, "/govern") {
-			return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "需要「删除消息」权限。", ShowAlert: true})
+			return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "需要「删除消息」权限。", ShowAlert: false})
 		}
 		prompt = "🌐 <b>设置外链白名单域名</b>\n\n请直接发送允许放行的域名（多个用空格或逗号分隔，如 <code>github.com t.me</code>）。\n发送 <code>/cancel</code> 取消。"
 	case "logchannel":
 		if !permitted(member, "/logchannel") {
-			return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "仅群主可绑定日志频道。", ShowAlert: true})
+			return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "仅群主可绑定日志频道。", ShowAlert: false})
 		}
 		prompt = "📢 <b>绑定群管日志频道</b>\n\n请先将机器人加入目标频道并授予发布权限，然后直接发送频道 ID（如 <code>-100xxxxxxxxxx</code>）或转发一条该频道的消息。\n发送 <code>/cancel</code> 取消。"
 	case "fedid":
 		if !permitted(member, "/logchannel") {
-			return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "仅群主可绑定联邦 ID。", ShowAlert: true})
+			return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{CallbackQueryID: q.ID, Text: "仅群主可绑定联邦 ID。", ShowAlert: false})
 		}
 		prompt = "🌐 <b>绑定跨群联邦 ID</b>\n\n请发送要绑定的联邦 ID（3–64 位字母/数字/下划线，多个群填相同 ID 即建立联动，默认仍关闭自动封禁同步）。\n发送 <code>/cancel</code> 取消。"
 	default:
@@ -945,7 +951,7 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 			"• 本地二维码扫描（五区裁剪补扫）：<b>%s</b>\n"+
 			"• 本地 pHash 指纹匹配（距离 ≤5）：<b>%s</b>\n"+
 			"• 外部视觉 OCR（VLM API，默认关闭）：<b>%s</b>\n"+
-			"• VLM 仅限低信任/新人（入群 <7d）：<b>%s</b>（配额 %d 张/天）",
+			"• VLM 仅限低信任/新人（入群不足 7 天）：<b>%s</b>（配额 %d 张/天）",
 			title, onOffText(ic.Enabled), onOffBadge(ic.QREnabled), onOffBadge(ic.PHashEnabled),
 			onOffBadge(ic.VLMEnabled), onOffBadge(ic.NewbieOnly), ic.DailyVLMQuota)
 		rows := [][]telego.InlineKeyboardButton{

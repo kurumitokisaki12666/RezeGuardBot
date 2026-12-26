@@ -2,6 +2,7 @@ package antiraid
 
 import (
 	"fmt"
+	"html"
 	"strings"
 	"time"
 )
@@ -57,8 +58,8 @@ func NewBatchID(groupID int64, now time.Time) string {
 // FormatDryRunPreview renders a Dry-Run preview with total count and up to 15 sample accounts.
 func FormatDryRunPreview(batchID string, candidates []JoinRecord, action string) string {
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("<b>💣 事后批量清理预览（Dry-Run）</b>\n批次：<code>%s</code>\n", batchID))
-	b.WriteString(fmt.Sprintf("预计处置人数：<b>%d 人</b>（动作：<b>%s</b>）\n", len(candidates), actionLabel(action)))
+	b.WriteString(fmt.Sprintf("<b>💣 事后批量清理预览（Dry-Run）</b>\n批次：<code>%s</code>\n", html.EscapeString(batchID)))
+	b.WriteString(fmt.Sprintf("预计处置人数：<b>%d 人</b>（动作：<b>%s</b>）\n", len(candidates), html.EscapeString(actionLabel(action))))
 	b.WriteString("<i>放心，管理员、白名单以及通过验证并正常聊过天的老成员蕾塞都帮你划掉了。</i>\n\n")
 	limit := len(candidates)
 	if limit > 15 {
@@ -70,7 +71,7 @@ func FormatDryRunPreview(batchID string, candidates []JoinRecord, action string)
 		if name == "" {
 			name = "未命名"
 		}
-		b.WriteString(fmt.Sprintf("• %s（<code>%d</code>）· %s\n", name, c.UserID, c.VerifyState))
+		b.WriteString(fmt.Sprintf("• %s（<code>%d</code>）· %s\n", html.EscapeString(name), c.UserID, html.EscapeString(c.VerifyState)))
 	}
 	if len(candidates) > limit {
 		b.WriteString(fmt.Sprintf("… 等共 %d 人\n", len(candidates)))

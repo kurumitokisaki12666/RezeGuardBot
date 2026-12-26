@@ -135,7 +135,7 @@ func (s *Service) handleDynamicGridCallback(ctx context.Context, q *telego.Callb
 	}
 	if !found {
 		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-			CallbackQueryID: q.ID, Text: "这个验证按钮已失效，请看最新那张动态图。", ShowAlert: true,
+			CallbackQueryID: q.ID, Text: "这个验证按钮已失效，请看最新那张动态图。", ShowAlert: false,
 		})
 	}
 	if q.From.ID != payload.UserID {
@@ -150,14 +150,14 @@ func (s *Service) handleDynamicGridCallback(ctx context.Context, q *telego.Callb
 	}
 	if !found {
 		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-			CallbackQueryID: q.ID, Text: "验证按钮已失效或已更换，请查看最新题目。", ShowAlert: true,
+			CallbackQueryID: q.ID, Text: "验证按钮已失效或已更换，请查看最新题目。", ShowAlert: false,
 		})
 	}
 
 	v, err := s.Store.Verification(ctx, consumed.VerifyID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-			CallbackQueryID: q.ID, Text: "验证已失效。", ShowAlert: true,
+			CallbackQueryID: q.ID, Text: "验证已失效。", ShowAlert: false,
 		})
 	}
 	if err != nil {
@@ -175,7 +175,7 @@ func (s *Service) handleDynamicGridCallback(ctx context.Context, q *telego.Callb
 	if q.Message == nil || q.Message.GetChat().ID != consumed.ChatID || q.Message.GetChat().ID != origin ||
 		(v.Prompt > 0 && q.Message.GetMessageID() != v.Prompt) || !s.Config.AllowsGroup(strconv.FormatInt(v.Group, 10)) {
 		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-			CallbackQueryID: q.ID, Text: "验证已失效或不属于当前会话。", ShowAlert: true,
+			CallbackQueryID: q.ID, Text: "验证已失效或不属于当前会话。", ShowAlert: false,
 		})
 	}
 	if v.State == "releasing" {
@@ -184,12 +184,12 @@ func (s *Service) handleDynamicGridCallback(ctx context.Context, q *telego.Callb
 			return rErr
 		}
 		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-			CallbackQueryID: q.ID, Text: resp, ShowAlert: true,
+			CallbackQueryID: q.ID, Text: resp, ShowAlert: false,
 		})
 	}
 	if v.State != "pending" || time.Now().Unix() >= v.Deadline {
 		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-			CallbackQueryID: q.ID, Text: "验证已过期。", ShowAlert: true,
+			CallbackQueryID: q.ID, Text: "验证已过期。", ShowAlert: false,
 		})
 	}
 
@@ -209,7 +209,7 @@ func (s *Service) handleDynamicGridCallback(ctx context.Context, q *telego.Callb
 			return rErr
 		}
 		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-			CallbackQueryID: q.ID, Text: resp, ShowAlert: true,
+			CallbackQueryID: q.ID, Text: resp, ShowAlert: false,
 		})
 	}
 
@@ -225,7 +225,7 @@ func (s *Service) handleDynamicGridCallback(ctx context.Context, q *telego.Callb
 
 	reason := "不对哦"
 	if isRush {
-		reason = fmt.Sprintf("点太快触发防抢点（<%dms）", minClickMs)
+		reason = fmt.Sprintf("点太快触发防抢点（%dms 内）", minClickMs)
 		s.recordStat(ctx, v.Group, "verify_rush")
 		_ = s.Store.AuditAction(ctx, v.Group, v.User, "GO_VERIFY_RUSH", reason)
 	}
@@ -254,7 +254,7 @@ func (s *Service) handleDynamicGridCallback(ctx context.Context, q *telego.Callb
 			_ = s.API.DeleteMessage(ctx, &telego.DeleteMessageParams{ChatID: chat(v.Group), MessageID: v.Entry})
 		}
 		return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-			CallbackQueryID: q.ID, Text: reason + "，这次验证机会用完了。", ShowAlert: true,
+			CallbackQueryID: q.ID, Text: reason + "，这次验证机会用完了。", ShowAlert: false,
 		})
 	}
 
@@ -273,7 +273,7 @@ func (s *Service) handleDynamicGridCallback(ctx context.Context, q *telego.Callb
 		_ = s.Store.RecordVerifyAttempt(ctx, v.ID, nextAttempts, sentAtMs, msg.MessageID)
 	}
 	return s.API.AnswerCallbackQuery(ctx, &telego.AnswerCallbackQueryParams{
-		CallbackQueryID: q.ID, Text: reason + "，已换上新动态图，再看清一点，机会不多了。", ShowAlert: true,
+		CallbackQueryID: q.ID, Text: reason + "，已换上新动态图，再看清一点，机会不多了。", ShowAlert: false,
 	})
 }
 

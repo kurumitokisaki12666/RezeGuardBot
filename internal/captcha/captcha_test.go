@@ -31,21 +31,39 @@ func TestGenerateGIFProducesValidMultiFrameAnimation(t *testing.T) {
 }
 
 func TestGenerateOptionsHammingAndEdgeDispersion(t *testing.T) {
-	for trial := 0; trial < 50; trial++ {
+	for trial := 0; trial < 200; trial++ {
 		answer := RandomCode()
 		opts := GenerateOptions(answer)
 		if len(opts) != GridOptionCount {
 			t.Fatalf("trial %d: expected %d options, got %d", trial, GridOptionCount, len(opts))
 		}
+		if hasUnmixedLine(opts) {
+			t.Fatalf("trial %d: row or column contains a complete prefix/suffix group: %v", trial, opts)
+		}
 		found := false
-		first := map[byte]int{}
-		last := map[byte]int{}
+		seen := map[string]bool{}
+		prefixCount := map[string]int{}
+		suffixCount := map[string]int{}
+		posGlyphs := make([]map[byte]bool, CodeLength)
+		for pos := 0; pos < CodeLength; pos++ {
+			posGlyphs[pos] = map[byte]bool{}
+		}
 		for i := 0; i < len(opts); i++ {
+			if len(opts[i]) != CodeLength {
+				t.Fatalf("trial %d: option %q has len %d", trial, opts[i], len(opts[i]))
+			}
+			if seen[opts[i]] {
+				t.Fatalf("trial %d: duplicate option %q", trial, opts[i])
+			}
+			seen[opts[i]] = true
 			if opts[i] == answer {
 				found = true
 			}
-			first[opts[i][0]]++
-			last[opts[i][len(opts[i])-1]]++
+			prefixCount[opts[i][:HalfLength]]++
+			suffixCount[opts[i][HalfLength:]]++
+			for pos := 0; pos < CodeLength; pos++ {
+				posGlyphs[pos][opts[i][pos]] = true
+			}
 			for j := i + 1; j < len(opts); j++ {
 				if d := HammingDistance(opts[i], opts[j]); d < MinHammingDist {
 					t.Fatalf("trial %d: pair (%q, %q) Hamming=%d < %d", trial, opts[i], opts[j], d, MinHammingDist)
@@ -55,14 +73,29 @@ func TestGenerateOptionsHammingAndEdgeDispersion(t *testing.T) {
 		if !found {
 			t.Fatalf("trial %d: answer %q missing from options %v", trial, answer, opts)
 		}
-		for ch, c := range first {
-			if c > maxEdgeCluster {
-				t.Fatalf("trial %d: first char %c repeated %d times > %d", trial, ch, c, maxEdgeCluster)
+		if len(prefixCount) != GridColumns || len(suffixCount) != GridColumns {
+			t.Fatalf("trial %d: expected %d distinct prefixes/suffixes, got %v / %v", trial, GridColumns, prefixCount, suffixCount)
+		}
+		for p, c := range prefixCount {
+			if c != GridColumns {
+				t.Fatalf("trial %d: prefix %q appeared %d times, want %d", trial, p, c, GridColumns)
 			}
 		}
-		for ch, c := range last {
-			if c > maxEdgeCluster {
-				t.Fatalf("trial %d: last char %c repeated %d times > %d", trial, ch, c, maxEdgeCluster)
+		for s, c := range suffixCount {
+			if c != GridColumns {
+				t.Fatalf("trial %d: suffix %q appeared %d times, want %d", trial, s, c, GridColumns)
+			}
+		}
+		for pos, gset := range posGlyphs {
+			if len(gset) != 2 {
+				t.Fatalf("trial %d: pos %d expected 2 distinct glyphs, got %v", trial, pos, gset)
+			}
+			var pair []byte
+			for ch := range gset {
+				pair = append(pair, ch)
+			}
+			if isConfusable(pair[0], pair[1]) {
+				t.Fatalf("trial %d: pos %d picked confusable pair %c/%c", trial, pos, pair[0], pair[1])
 			}
 		}
 	}

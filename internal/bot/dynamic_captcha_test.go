@@ -203,6 +203,7 @@ func TestDynamicGridAntiRushOwnerBindingAndReplay(t *testing.T) {
 
 	var mu sync.Mutex
 	var lastAlert string
+	var lastShowAlert bool
 	var msgID int = 100
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -211,11 +212,13 @@ func TestDynamicGridAntiRushOwnerBindingAndReplay(t *testing.T) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/answerCallbackQuery"):
 			var req struct {
-				Text string `json:"text"`
+				Text      string `json:"text"`
+				ShowAlert bool   `json:"show_alert"`
 			}
 			_ = json.Unmarshal(body, &req)
 			mu.Lock()
 			lastAlert = req.Text
+			lastShowAlert = req.ShowAlert
 			mu.Unlock()
 			_, _ = w.Write([]byte(`{"ok":true,"result":true}`))
 		case strings.HasSuffix(r.URL.Path, "/sendAnimation"), strings.HasSuffix(r.URL.Path, "/sendMessage"):
@@ -280,8 +283,8 @@ func TestDynamicGridAntiRushOwnerBindingAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("other user callback err: %v", err)
 	}
-	if lastAlert != "该验证仅限本人操作" {
-		t.Fatalf("unexpected non-owner alert: %q", lastAlert)
+	if lastAlert != "该验证仅限本人操作" || !lastShowAlert {
+		t.Fatalf("unexpected non-owner alert=%q show_alert=%v", lastAlert, lastShowAlert)
 	}
 	if store.v.Attempts != 0 {
 		t.Fatalf("non-owner click must not increment attempts, got %d", store.v.Attempts)
@@ -295,8 +298,8 @@ func TestDynamicGridAntiRushOwnerBindingAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rush callback err: %v", err)
 	}
-	if !strings.Contains(lastAlert, "防抢点") || store.v.Attempts != 1 || store.budget.FailCount != 1 {
-		t.Fatalf("expected rush click failure & rotation, alert=%q attempts=%d budget=%d", lastAlert, store.v.Attempts, store.budget.FailCount)
+	if !strings.Contains(lastAlert, "防抢点") || lastShowAlert || store.v.Attempts != 1 || store.budget.FailCount != 1 {
+		t.Fatalf("expected rush click failure & rotation without alert, alert=%q show_alert=%v attempts=%d budget=%d", lastAlert, lastShowAlert, store.v.Attempts, store.budget.FailCount)
 	}
 
 	// 3. Replaying old callback_data MUST fail.
@@ -307,8 +310,8 @@ func TestDynamicGridAntiRushOwnerBindingAndReplay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("replay callback err: %v", err)
 	}
-	if !strings.Contains(lastAlert, "已失效") {
-		t.Fatalf("expected replay rejection, got %q", lastAlert)
+	if !strings.Contains(lastAlert, "已失效") || lastShowAlert {
+		t.Fatalf("expected replay rejection without alert, got %q show_alert=%v", lastAlert, lastShowAlert)
 	}
 }
 
