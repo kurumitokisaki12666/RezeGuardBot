@@ -910,6 +910,26 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 		}
 		return text, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
 
+	case "imgscan":
+		ic, err := s.Store.ImgScanConfig(ctx, gid)
+		if err != nil {
+			return "", nil, err
+		}
+		text := fmt.Sprintf("<b>🖼️ 图片广告识别 · %s</b>\n\n"+
+			"• 总开关：<b>%s</b>\n"+
+			"• 本地二维码扫描（gozxing MIT + 五区裁剪，全员生效）：<b>%s</b>\n"+
+			"• 本地 pHash 指纹匹配（goimagehash BSD，距离 ≤5，全员生效）：<b>%s</b>\n"+
+			"• 外部视觉 OCR（VLM API，默认关闭）：<b>%s</b>\n"+
+			"• VLM 仅限低信任/新人（入群 <7d）：<b>%s</b>（配额 %d 张/天）",
+			title, onOffText(ic.Enabled), onOffBadge(ic.QREnabled), onOffBadge(ic.PHashEnabled),
+			onOffBadge(ic.VLMEnabled), onOffBadge(ic.NewbieOnly), ic.DailyVLMQuota)
+		rows := [][]telego.InlineKeyboardButton{
+			{btn("总开关："+onOffBadge(ic.Enabled), "set:img:toggle"), btn("QR 扫描："+onOffBadge(ic.QREnabled), "set:img:qr")},
+			{btn("pHash："+onOffBadge(ic.PHashEnabled), "set:img:phash"), btn("VLM OCR："+onOffBadge(ic.VLMEnabled), "set:img:vlm")},
+			{btn("VLM 仅新人："+onOffBadge(ic.NewbieOnly), "set:img:newbie"), btn("⬅️ 返回群总览", "home")},
+		}
+		return text, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
+
 	case "selfcheck":
 		report, err := s.selfCheckReport(ctx, gid)
 		if err != nil {
@@ -1092,8 +1112,9 @@ func (s *Service) renderGroupPanel(ctx context.Context, gid int64, page string) 
 			{btn(todoBtn, "todo"), btn("🩺 权限自检", "selfcheck")},
 			{btn("🔐 入群验证", "verify"), btn("🔒 防广告与内容锁", "guard")},
 			{btn("🛡️ 反垃圾治理", "spam"), btn("🧾 黑名单融合", "blacklist")},
-			{btn("🚨 Anti-Raid 防爆", "antiraid"), btn("💬 欢迎语/群规/日志", "content")},
-			{btn("🔄 刷新状态", "home"), {Text: "⬅️ 切换群组", CallbackData: "pm:groups:0"}},
+			{btn("🚨 Anti-Raid 防爆", "antiraid"), btn("🖼️ 图片识别", "imgscan")},
+			{btn("💬 欢迎语/群规/日志", "content"), btn("🔄 刷新状态", "home")},
+			{{Text: "⬅️ 切换群组", CallbackData: "pm:groups:0"}, {Text: "🏠 返回主页", CallbackData: "pm:home"}},
 			{{Text: "🗑️ 关闭面板", CallbackData: "pm:close"}},
 		}
 		return text, &telego.InlineKeyboardMarkup{InlineKeyboard: rows}, nil
@@ -1303,6 +1324,34 @@ func (s *Service) applyPanelAction(ctx context.Context, gid, actor int64, member
 		}
 		n := s.undoRaidBatch(ctx, gid, actor, val)
 		return "antiraid", fmt.Sprintf("已撤销批次 %s（共解除 %d 人）。", val, n), nil
+
+	case "img":
+		if !canDecide(member) {
+			return "imgscan", "需要本群「限制成员」管理员权限。", nil
+		}
+		ic, err := s.Store.ImgScanConfig(ctx, gid)
+		if err != nil {
+			return "imgscan", "", err
+		}
+		switch val {
+		case "toggle":
+			ic.Enabled = !ic.Enabled
+		case "qr":
+			ic.QREnabled = !ic.QREnabled
+		case "phash":
+			ic.PHashEnabled = !ic.PHashEnabled
+		case "vlm":
+			ic.VLMEnabled = !ic.VLMEnabled
+		case "newbie":
+			ic.NewbieOnly = !ic.NewbieOnly
+		default:
+			return "imgscan", "", nil
+		}
+		if err := s.Store.SaveImgScanConfig(ctx, gid, ic); err != nil {
+			return "imgscan", "", err
+		}
+		_ = s.Store.AuditAction(ctx, gid, actor, "GO_SETTINGS", "panel imgscan "+val)
+		return "imgscan", "", nil
 
 	case "guard":
 		guard, err := s.Store.AdvancedGuard(ctx, gid)

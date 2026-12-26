@@ -169,6 +169,11 @@ type Repository interface {
 	ListJoinLogs(context.Context, int64, int64, int64, int) ([]RaidJoinLog, error)
 	StartRaidIncident(context.Context, int64, string, int64, int64, int) error
 	PruneOldJoinLogs(context.Context, int64) error
+	ImgScanConfig(context.Context, int64) (ImgScanConfig, error)
+	SaveImgScanConfig(context.Context, int64, ImgScanConfig) error
+	SpamImageHashes(context.Context, int64, string) ([]SpamImageHash, error)
+	AddSpamImageHash(context.Context, SpamImageHash) error
+	DeleteSpamImageHashBySanction(context.Context, int64) error
 }
 
 type Sessions interface {

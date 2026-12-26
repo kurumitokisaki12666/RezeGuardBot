@@ -15,6 +15,7 @@ import (
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/blacklist"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/captcha"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/config"
+	"github.com/kurumiZafkiel12/RezeGuardBot/internal/imgscan"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/storage"
 	"github.com/mymmrac/telego"
 	"github.com/mymmrac/telego/telegoapi"
@@ -30,6 +31,8 @@ type Service struct {
 	RaidCtrl       *antiraid.Controller
 	RaidDetector   *antiraid.Detector
 	RaidLimiter    *antiraid.GroupLimiter
+	ImgVLM         *imgscan.VLMClient
+	ImgWorkers     *imgscan.WorkerPool
 	API            *telego.Bot
 	Store          storage.Repository
 	Sessions       storage.Sessions
@@ -55,6 +58,7 @@ type Service struct {
 	captchaMemOnce sync.Once
 	captchaMem     *captcha.MemTokenStore
 	raidOnce       sync.Once
+	imgOnce        sync.Once
 }
 
 func chat(id int64) telego.ChatID { return telego.ChatID{ID: id} }
@@ -520,6 +524,7 @@ func (s *Service) message(ctx context.Context, msg *telego.Message, edited bool)
 	if handled, err := s.enforceAdvanced(ctx, msg, body, edited); handled || err != nil {
 		return err
 	}
+	s.scanImageMessage(ctx, msg, body, edited)
 	if body == "" || strings.HasPrefix(body, "/") {
 		return nil
 	}
@@ -812,6 +817,9 @@ func (s *Service) decide(ctx context.Context, q *telego.CallbackQuery, id int64,
 	if allow {
 		if isBlacklistSanctionSource(c.Source) {
 			s.exemptFromBlacklist(final, c.Group, c.User, actor, "黑名单申诉通过自动豁免")
+		}
+		if strings.HasPrefix(c.Source, "img:") {
+			s.undoImageSanctionArtifacts(final, c.ID)
 		}
 		s.updatePenaltyCards(final, id, fmt.Sprintf("✅ %s 的申诉已通过，处罚已解除。", c.Name))
 	} else {

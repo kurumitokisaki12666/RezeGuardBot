@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.3.4
+
+### Added
+- 新增纯 Go 图片广告识别包 `internal/imgscan`（`cache.go`、`qr.go`、`phash.go`、`vlm.go`、`worker.go`）与 Bot 集成 `internal/bot/imgscan.go`：
+  - **规则版本号缓存**：按 `reze:imgscan:<ruleVer>:<file_unique_id>` 缓存，升级规则版本旧缓存自动失效。
+  - **纯 Go 二维码解码**（`github.com/makiuchi-d/gozxing v0.1.1`，MIT License）：全图 + 五区域裁剪补扫多码海报；结果回灌中文反混淆引擎与外链策略。
+  - **64 位感知哈希 pHash**（`github.com/corona10/goimagehash v1.1.0`，BSD-2-Clause License）：汉明距离 `<= 5` 命中、`6–10` 仅作嫌疑审计；老成员（入群 ≥7 天）单独命中仅删消息记日志不自动封禁；算法版本 `phash-v1` 一并存库。
+  - **可选 OpenAI 兼容 Vision OCR**：缩图至长边 `<= 768px` 再调用，按低信任/新人门控 + 单群每日配额（默认 `100`）+ 全局每日上限，超限/超时 Fail-Open 并继续执行零成本本地检查。
+  - **2–4 并发异步池**（默认 `3` 并发），不阻塞更新轮询。
+- **全员零成本覆盖**：缓存、QR、pHash 对所有非管理员/非白名单成员执行，防止潜伏老号发二维码广告。
+- 新增环境变量：`REZE_VLM_API_URL`、`REZE_VLM_API_KEY`、`REZE_VLM_MODEL`、`REZE_VLM_DAILY_QUOTA`。
+- 私聊管理面板新增「🖼️ 图片识别」设置页。
+
+### Changed
+- 消息与编辑消息中的 Photo / Document-Image 自动接入异步图片扫描；撤销或申诉通过 `img:*` 处罚时自动删除 `spam_image_hash` 记录并失效 Redis 阳性缓存。
+
+### Removed
+- 无。
+
+### Migration
+- 新增表：`group_imgscan_config`（默认 QR/pHash 开启、VLM 关闭）、`spam_image_hash`。无破坏性变更。
+
+### Fixed
+- 无。
+
 ## 0.3.3
 
 ### Added

@@ -22,6 +22,7 @@ import (
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/bot"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/captcha"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/config"
+	"github.com/kurumiZafkiel12/RezeGuardBot/internal/imgscan"
 	"github.com/kurumiZafkiel12/RezeGuardBot/internal/storage"
 	"github.com/mymmrac/telego"
 	"github.com/mymmrac/telego/telegoapi"
@@ -161,10 +162,19 @@ func run(ctx context.Context, log *slog.Logger, path, addr string, check bool) e
 		Cache:        redisStore,
 		TotalTimeout: blacklist.DefaultTotalTimeout,
 	}
+	var vlmClient *imgscan.VLMClient
+	if vlmKey := os.Getenv("REZE_VLM_API_KEY"); vlmKey != "" {
+		globalQuota := 0
+		if raw := os.Getenv("REZE_VLM_DAILY_QUOTA"); raw != "" {
+			_, _ = fmt.Sscan(raw, &globalQuota)
+		}
+		vlmClient = imgscan.NewVLMClient(os.Getenv("REZE_VLM_API_URL"), vlmKey, os.Getenv("REZE_VLM_MODEL"), globalQuota)
+	}
 	captchaPool := captcha.NewPool(captcha.DefaultPoolDepth)
 	captchaPool.Start(ctx)
 	svc := &bot.Service{API: api, Store: repo, Sessions: redisStore, CAS: cas, Blacklist: fusion,
 		CaptchaPool: captchaPool, CaptchaTokens: redisStore,
+		ImgVLM: vlmClient, ImgWorkers: imgscan.NewWorkerPool(3),
 		Config: cfg, Log: log, Username: self.Username, SelfID: self.ID}
 	svc.ReissueMigratedVerifications(startup)
 	svc.RegisterCommands(startup)
